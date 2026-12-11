@@ -1,0 +1,262 @@
+# DCView リモートコマンド説明書
+
+DCView は HiPic の RemoteEx と同じ方式の TCP コマンドで外部から操作できます。
+既存の RemoteEx クライアントの多くはそのまま使えます（違いは 9 章）。
+
+---
+
+## 1. 準備
+
+1. DCView の「通信」タブで「RemoteEx互換サーバを有効にする」にチェックを入れます。
+2. 別の PC から操作する場合は、受付範囲を「ネットワーク全体」にし、必要なら「許可IP」を入れます
+   （例 `192.168.1.10, 192.168.1.*`）。Windows ファイアウォールでポート 1001・1002 の受信を許可します。
+
+**通信には認証がありません。信頼できるネットワークでのみ使ってください。**
+既定の受付範囲は「このPCのみ」です。
+
+## 2. 接続とやりとりの形式
+
+| ポート | 用途 | 接続時に送られる文字列 |
+|---|---|---|
+| 1001（コマンド） | コマンドの送信と応答 | `RemoteEx Ready` + CR |
+| 1002（データ） | 画像データ（`ImgDataGet`）の受信 | `RemoteEx Data Ready` + CR |
+
+- コマンドは `コマンド名(引数1,引数2,…)` の形で、最後に CR（`\r`）を付けて送ります（LF でも可）。
+- コマンド名・パラメータ名は大文字小文字を区別しません。
+- 応答は `エラーコード,コマンド名[,値…]` + CR です。1 つのコマンドに 1 つの応答が返ります。
+- コマンドは 1 つずつ順に処理されます（応答を受け取ってから次を送ってください）。
+
+### エラーコード
+
+| コード | 意味 | 例 |
+|---|---|---|
+| 0 | 成功 | `0,AcqStart` |
+| 1 | 構文エラー | `1,AcqStart(,Invalid syntax` |
+| 2 | 不明なコマンド・パラメータ | `2,Foo,Unknown command` |
+| 3 | 今は実行できない | `3,CamParamSet,sequence running` |
+| 4 | DCView からの自発的なメッセージ（3 章） | `4,Sequence finished,100,0` |
+| 6 | 引数が足りない | `6,CamParamSet,Missing parameter` |
+| 7 | 実行できない | `7,ImgSave,file exists: C:\data\one.tif` |
+| 8 | 実行中のエラー | `8,…,<理由>` |
+| 9 | データを送れない（データポート未接続） | `9,ImgDataGet,data port not connected` |
+| 10 | 値が範囲外 | `10,CamParamSet,gain 0-240` |
+
+## 3. DCView からのメッセージ
+
+次のタイミングで、コマンドとは別に `4,…` が全コマンド接続に送られます。
+
+| メッセージ | タイミング |
+|---|---|
+| `4,Sequence finished,枚数,取りこぼし数` | 連続撮影（TIFF／HIS／RAM）が終わったとき |
+| `4,Save finished,枚数,0` | RAM の画像の保存（`SeqSave`）が終わったとき |
+
+クライアントは応答を読むときに `4,` で始まる行を読み飛ばす（または別に処理する）ようにしてください。
+
+## 4. コマンド一覧
+
+### 4.1 全般
+
+| コマンド | 応答の例 | 内容 |
+|---|---|---|
+| `Appinfo(type)` | `0,Appinfo,DCView` | アプリ名（設定 `remote_appinfo` で変更可） |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.0.0` | バージョン |
+| `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView のフォルダ |
+| `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | 互換のため受け付けます（何もしません） |
+| `Status()` | `0,Status,idle` / `0,Status,busy,Live` | 全体の状態 |
+| `Stop()` | `0,Stop` | 連続撮影を止めます |
+| `AsyncCommandStatus()` | `0,AsyncCommandStatus,1,0,1,SeqStart` | 撮影中かどうか |
+
+### 4.2 取得
+
+| コマンド | 内容 |
+|---|---|
+| `AcqStart(Live)` | ライブ開始 |
+| `AcqStart(Acquire)` / `AcqStart(SingleLive)` | 1 枚取得して停止 |
+| `AcqStart(AI)` | アナログインテグレーション開始（積算枚数は `CamParamSet(AI,NrExposures,n)`） |
+| `AcqStop()` / `AcqStop(5000)` | ライブ停止、積算の中止（引数は互換用） |
+| `AcqStatus()` | `0,AcqStatus,idle` / `busy,Live` / `busy,AI` |
+| `AcqParamSet(32BitInAI,1)` / `AcqParamGet(32BitInAI)` | 積算を 32 ビット画像で作る（0 で 16 ビット） |
+| `AcqParamSet(MeanInAI,1)` / `AcqParamGet(MeanInAI)` | 積算を平均で出力（DCView の拡張） |
+| `AcqParamsList()` | `0,AcqParamsList,2,32BitInAI,MeanInAI` |
+
+### 4.3 カメラ設定
+
+書式：`CamParamSet(場所,パラメータ,値)` / `CamParamGet(場所,パラメータ)`。
+場所（`Live` `Acquire` `AI` `Setup` など）は互換のため受け付けますが、DCView では区別しません。
+
+| パラメータ | 値の例 | 内容 |
+|---|---|---|
+| `Exposure` | `10ms` `200us` `0.5s`（単位なしは ms） | 露光時間。Get は `10 ms` の形で返します |
+| `Gain` / `ContrastGain` | `0`〜`240` | ゲイン |
+| `DefectCorrection` | `1` / `0` | 欠陥画素補正 |
+| `TimingMode` | `Internal timing` / `External timing` | 内部／外部トリガー |
+| `TriggerMode` | `Edge trigger` / `Level trigger` / `Synchronous readout` / `Software trigger` | トリガー種別 |
+| `TriggerPolarity` | `pos.` / `neg.` | 極性 |
+| `Binning` | `1 x 1` / `2 x 2`（`2` でも可） | ビニング |
+| `ScanMode` | `Normal` / `Subarray` | サブアレイのオン・オフ |
+| `HOffs` `HWidth` `VOffs` `VWidth` | 画素数 | サブアレイの位置と大きさ |
+| `SoftBinning` | `4 x 2`（横 x 縦。`2` は `2 x 2`） | ソフトビニング。横 1〜64、縦 1〜16 の2のべき乗（DCView の拡張） |
+| `NrExposures` | `1` 以上 | 積算枚数（`CamParamSet(AI,NrExposures,100)`） |
+| `ClearOnStart` | `1` / `0` | 積算開始時にクリア（0 で前回に足し込み） |
+| `CameraName` / `CameraInfo` | （Get のみ） | 型名／型名とシリアル番号 |
+
+`CamParamsList()` で一覧を返します。
+トリガー・ビニング・サブアレイを変えると、ライブ中なら自動で止めて再開します。撮影中は変更できません（コード 3）。
+
+### 4.4 連続撮影（シーケンス）
+
+| コマンド | 内容 |
+|---|---|
+| `SeqParamSet(StoreTo,HD <individual files, all modes>)` | 1 フレーム 1 ファイルで記録。TIFF か IMG かは `FirstImgToStore` の拡張子（`.tif` / `.img`）で決まります（`TIF`・`IMG` と書いても可） |
+| `SeqParamSet(StoreTo,HD <streaming, LIVE only>)` | HIS に記録（`HIS` でも可） |
+| `SeqParamSet(StoreTo,RAM)` | RAM に取り込み |
+| `SeqParamSet(FirstImgToStore,C:\data\run001.his)` | 保存先フォルダ・接頭辞・開始番号・桁数（拡張子 `.his` / `.tif` で記録先も切り替え。HIS はこの名前そのままで保存） |
+| `SeqParamSet(NoOfLoops,100)` | 枚数（0 = 停止まで。RAM は 1 以上） |
+| `SeqParamSet(DoAcquireWrap,1)` | RAM のラップアラウンド |
+| `SeqParamSet(SaveRoiOnly,1)` | 選択中の ROI の範囲だけ保存（DCView の拡張。`ImgSave` にも効きます） |
+| `SeqStart()` | 撮影開始（すぐ `0,SeqStart` が返り、撮影は裏で進みます） |
+| `SeqStatus()` | `0,SeqStatus,idle` / `busy,Live Streaming` / `busy,Sequence Acquisition` / `busy,Save Sequence` / `busy,Analog Integration` |
+| `SeqStop()` | 撮影を止める |
+| `SeqParamGet(NumberOfSamples)` | 記録した枚数（RAM なら RAM 内の枚数） |
+| `SeqSave(HIS,C:\data\ram001.his,0)` / `SeqSave(TIF,C:\data\ram001.tif,1)` / `SeqSave(IMG,C:\data\ram001.img,0)` | RAM の画像を保存（最後の引数は上書き可否。すぐ応答が返り、保存は裏で進みます） |
+| `SeqDelete()` | RAM の画像を破棄 |
+| `SeqImgExist()` | RAM に画像があれば `1` |
+| `SeqParamSet(CurrentSample,i)` / `SeqParamGet(CurrentSample)` | RAM の i 番目を表示 |
+| `SeqParamGet(StoreTo)` / `(FirstImgToStore)` / `(NoOfLoops)` | 現在の設定 |
+| `SeqParamsList()` | パラメータ一覧 |
+
+- 同じ名前のファイルがあると `SeqStart` は `7,SeqStart,file exists: …` を返します（上書きしません）。
+- 保存していない RAM の画像がある状態の `SeqStart`（RAM）は `7` になります。先に `SeqSave` か `SeqDelete` を。
+- 撮影が終わると（「撮影が終わったらライブを止める」がオンなら）ライブも止まり、`4,Sequence finished,…` が届きます。
+
+### 4.5 画像・ROI・解析
+
+座標はすべて画面（＝保存画像）の座標です（回転・反転後）。
+
+| コマンド | 内容 |
+|---|---|
+| `ImgSave(current,TIF,C:\data\one.tif,1)` | 表示中の画像を保存。形式は `TIF` / `TIFF` / `data2tiff` / `IMG`。最後の引数は上書き可否 |
+| `ImgDataGet(current,data)` | 表示中の画像をデータポートへ送り、`0,ImgDataGet,幅,高さ,バイト数/画素,0` を返す（通常 2、32 ビット積算画像は 4。リトルエンディアン、上の行から順） |
+| `ImgDataPointIntensityGet(current,x,y)` | 1 点の値 |
+| `ImgRoiSet(current,番号,種類,x,y,dx,dy)` | ROI を作る・変える。番号 0〜9。種類：`0` 削除、`1` 点、`3` ライン（始点と終点までの差分）、`4` 矩形、`5` 全幅の矩形、`6` 全高の矩形、`7` 楕円（DCView の拡張）。名前（`Rect` `Line` など）でも可 |
+| `ImgRoiGet(current,番号)` | `0,ImgRoiGet,4,100,100,200,150`（種類,x,y,dx,dy） |
+| `ImgRoiSelectedRoiSet(current,番号)` / `ImgRoiSelectedRoiGet(current)` | 選択 ROI |
+| `ImgAnalyze(current,種類,形,x,y,dx,dy)` | 範囲内の解析。種類：`mean` `sd` `count`（合計） `min` `max` → `値,画素数`、`maxpos` → `最大値,画素数,x,y`。形：`0` 矩形、`1` 楕円 |
+| `LutSetAuto()` | 自動コントラスト（1 回） |
+| `DispParamSet(Rotation,90)` / `DispParamSet(FlipH,1)` / `DispParamSet(FlipV,0)` / `DispParamGet(…)` | 画像の向き（DCView の拡張。保存にも適用） |
+
+## 5. 例
+
+### 5.1 露光を変えて TIFF 連番を 100 枚
+
+```
+CamParamSet(Live,Exposure,20ms)          → 0,CamParamSet
+SeqParamSet(StoreTo,HD <individual files, all modes>)
+SeqParamSet(FirstImgToStore,D:\data\sample001.tif)
+SeqParamSet(NoOfLoops,100)
+SeqStart()                                → 0,SeqStart
+                                          ← 4,Sequence finished,100,0
+SeqStatus()                               → 0,SeqStatus,idle
+```
+
+### 5.2 外部トリガーで HIS に記録
+
+```
+CamParamSet(Setup,TimingMode,External timing)
+CamParamSet(Setup,TriggerMode,Edge trigger)
+CamParamSet(Setup,TriggerPolarity,pos.)
+SeqParamSet(FirstImgToStore,D:\data\scan001.his)
+SeqParamSet(NoOfLoops,1800)
+SeqStart()
+  … トリガーを入れる …
+SeqStatus()  を idle になるまで確認
+CamParamSet(Setup,TimingMode,Internal timing)
+```
+
+### 5.3 RAM に取り込んでから保存
+
+```
+SeqParamSet(StoreTo,RAM)
+SeqParamSet(NoOfLoops,500)
+SeqStart()             ← 4,Sequence finished,500,0
+SeqSave(HIS,D:\data\ram001.his,0)
+SeqStatus() が idle になるまで待つ   ← 4,Save finished,500,0
+SeqDelete()
+```
+
+### 5.4 積算して画像を受け取る
+
+```
+CamParamSet(AI,NrExposures,50)
+AcqStart(AI)
+AcqStatus()  を idle になるまで確認
+ImgDataGet(current,data)   → 0,ImgDataGet,1920,1200,4,0   （データポートに 1920×1200×4 バイト）
+```
+
+## 6. 試し方（remote_client.py）
+
+DCView に付属の対話式クライアントで、コマンドを手で試せます。
+
+```
+cd C:\tools\DCView
+py remote_client.py                 （exe 版は remote_client.exe）
+py remote_client.py 192.168.1.20    （別の PC の DCView に接続）
+```
+
+`>` に続けてコマンドを入力して Enter。`help` で例の一覧、`quit` で終了。
+`ImgDataGet(current,data)` で受け取った画像は `remote_image.tif` に保存されます。
+
+## 7. Python から使う例
+
+```python
+import socket
+
+class DCView:
+    def __init__(self, host="127.0.0.1", port=1001):
+        self.s = socket.create_connection((host, port))
+        self.f = self.s.makefile("rb")
+        self._line()                                  # "RemoteEx Ready"
+
+    def _line(self):
+        b = b""
+        while (c := self.f.read(1)) not in (b"\r", b""):
+            b += c
+        return b.decode()
+
+    def cmd(self, text):
+        self.s.sendall((text + "\r").encode())
+        while True:
+            r = self._line()
+            if not r.startswith("4,"):                # skip unsolicited messages
+                code, *rest = r.split(",")
+                if code != "0":
+                    raise RuntimeError(r)
+                return rest[1:]                       # values after the command name
+
+cam = DCView()
+cam.cmd("CamParamSet(Live,Exposure,20ms)")
+cam.cmd(r"SeqParamSet(FirstImgToStore,D:\data\test001.tif)")
+cam.cmd("SeqParamSet(NoOfLoops,100)")
+cam.cmd("SeqStart()")
+import time
+while cam.cmd("SeqStatus()")[0] != "idle":
+    time.sleep(0.2)
+```
+
+## 8. 注意
+
+- 応答はコマンドを実際に処理した後に返ります。カメラ設定の変更は数百 ms かかることがあります。
+- `SeqStart` と `SeqSave` は開始の応答だけをすぐ返します。終わりは `SeqStatus()` または `4,…` のメッセージで確認してください。
+- `ImgDataGet` はデータポートに接続していないとコード 9 になります。データを読み切ってから次のコマンドを送ってください。
+- 画像は画面の向き（回転・反転後）です。
+
+## 9. HiPic RemoteEx との違い
+
+| 項目 | DCView |
+|---|---|
+| `Appinfo(type)` | `DCView` を返します。HiPic 専用の古いクライアントで必要な場合は設定 `remote_appinfo` を `HiPic` に |
+| RAM シーケンス | `SeqSave` は DCView の RAM 記録の保存。シーケンスウィンドウの操作はありません |
+| 記録先 | `RAM`、`HD <streaming…>`（HIS）、`HD <individual files…>`（TIFF 連番・IMG 連番）。DCIMG はありません |
+| 取得モード | `Live` `Acquire` `SingleLive` `AI`。フォトンカウンティング（`PC`）はありません |
+| 拡張 | `DispParamSet/Get`、`AcqParamSet(MeanInAI)`、`CamParamSet(…,SoftBinning,…)`、`SeqParamSet(SaveRoiOnly,…)`、ROI 種類 7（楕円） |
+| 未対応 | 補正（バックグラウンド・シェーディング）、LUT の詳細設定、マクロ、上記以外のコマンド（コード 2 が返ります） |

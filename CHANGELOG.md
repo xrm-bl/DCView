@@ -1,0 +1,62 @@
+# Changelog / 変更履歴
+
+## 1.0.0 — 2026-12-11
+
+First release / 最初の公開版
+
+- Live view, single acquisition, analog integration (sum / average, 16 or 32 bit, add to previous)
+  ライブ表示、1枚取得、アナログインテグレーション（合計／平均、16／32ビット、前回への足し込み）
+- Camera settings: exposure, gain, defect correction, binning, subarray, trigger (internal / external edge / level / sync readout / software, polarity)
+  カメラ設定：露光、ゲイン、欠陥画素補正、ビニング、サブアレイ、トリガー（内部／外部エッジ／レベル／同期読み出し／ソフトウェア、極性）
+- Recording to TIFF sequence (HiPic naming NAME001.tif), HIS streaming, or RAM with later saving (incl. wrap-around); per-recording log CSV and info JSON
+  記録：TIFF 連番（HiPic 形式の名前）、HIS ストリーミング、RAM（後で保存、ラップアラウンド可）。記録ごとにログ CSV と情報 JSON
+- Software binning, H and V separately (H 1–64, V 1–16, sum, clipped at 65535); save only the selected ROI area
+  ソフトビニング（横 1〜64・縦 1〜16、加算、65535 で頭打ち）、選択 ROI の範囲だけ保存
+- High-speed recording: processing and writing in parallel worker threads, recycled frame buffers, ring buffer sized in seconds
+  (simulated ORCA-Fire 4432×2368 @115 fps and 128×128 @1900 fps without lost frames)
+  高速記録：処理・書き込みを並列スレッドで実施、フレームバッファの再利用、リングバッファを秒数で確保
+  （ORCA-Fire 4432×2368・115 fps と 128×128・1900 fps のシミュレーションで取りこぼしなし）
+- Display: horizontal histogram / LUT with independent limits, rotation and flips (applied to saving), zoom display and scroll bars, saturation overlay
+  表示：横長ヒストグラム／LUT（上下限を独立設定）、回転・反転（保存にも適用）、倍率表示・スクロールバー、飽和表示
+- ROIs (rectangle, ellipse, line; up to 10), statistics, line and integrated profiles, HiPic profile export
+  ROI（矩形・楕円・ライン、最大10個）、統計、ライン／積算プロファイル、HiPic プロファイル形式で保存
+- RemoteEx-compatible TCP control (ports 1001 / 1002) with access restriction; test client remote_client.py
+  RemoteEx 互換の TCP 制御（ポート 1001 / 1002）、接続制限、テスト用クライアント remote_client.py
+- Pale background colours per window zone (View → Zone colours)
+  ゾーンごとの淡い背景色（表示 → ゾーンの色）
+- Camera selection at start-up, Japanese / English user interface
+  起動時のカメラ選択、日本語／英語の画面
+- Unexpected errors (also in worker threads and DLL crashes) are logged to dcview_error.log; the exe build leaves no half-built exe behind
+  想定外のエラー（作業スレッドや DLL 内のクラッシュを含む）を dcview_error.log に記録。exe ビルドで作業途中の exe を残さない
+- Binning, trigger mode, trigger polarity and subarray on/off take effect at once; “Apply” is now “Apply subarray values”
+  ビニング・トリガー・トリガー極性・サブアレイのオン／オフはすぐ反映。「適用」は「サブアレイの値を適用」に
+- Write buffer in main memory for TIFF / HIS recording: share of free memory (default 80 %), prepared in the background, usage shown live, peak in _info.json
+  TIFF／HIS 記録の書き出しバッファ：空きメモリの割合（既定 80 %）、裏で確保、使用量を表示、最大値を _info.json に記録
+- Separate name patterns for TIFF ({prefix}{num:04d}.tif) and HIS ({prefix}.his), switched with “Store to”
+  命名規則を TIFF（{prefix}{num:04d}.tif）と HIS（{prefix}.his）で別々に。記録先の切り替えで入れ替わる
+- IMG sequence (HiPic ITEX, one .img per frame) as recording target and for saving RAM sequences; remote StoreTo / SeqSave(IMG,…)
+  記録先と RAM の保存に IMG 連番（HiPic ITEX、1 フレーム 1 ファイル）を追加。通信の StoreTo / SeqSave(IMG,…) も対応
+- Name patterns: problems shown in red in the example line; unusable stored patterns reset to the default; no “.his.his” with an empty prefix
+  命名規則：問題があれば名前の例を赤字で表示、使えない保存値は既定に戻す、接頭辞が空のときの「.his.his」を修正
+- Cursor / ROI / zoom line moved below the image, with its own zone colour (different from the histogram)
+  カーソル・ROI・倍率の行を画像の下へ移動し、ヒストグラムとは別のゾーン色に
+- Histogram bar: grey-scale gradient (half height) and its level handles (2/3 size) fully visible, histogram moved up
+  ヒストグラム欄：下のグレースケールと上下限の三角が切れずに見えるように（グレースケールは細く、三角は小さく）。グラフを上寄せ
+- Fixed: “Invalid Handle” errors after closing (the status timer kept asking the closed camera; an error notice kept the program running)
+  修正：終了時の「Invalid Handle」エラー（閉じたカメラに状態表示が問い合わせ続けていた。エラーのお知らせ画面が終了を妨げていた）
+- HIS: several frames written at the same time (his_io_threads, default 4) — much faster on network drives
+  HIS：複数フレームを同時に書き込み（his_io_threads、既定 4）。ネットワークドライブで大幅に高速化
+- HIS written past the Windows file cache in 8 MB blocks, several at a time (his_unbuffered, default on), like Explorer's copy
+  HIS を Windows のファイルキャッシュを通さず 8 MB 単位で同時に書き込み（his_unbuffered、既定オン）。エクスプローラーのコピーと同じ方式
+- exe build: about 1000 unused files left out (Tcl/Tk, Qt translations, colour-map tables); dist\DCView-<version>-win64.zip for copying / releases
+  exe 版：使わないファイル約 1000 個を除外（Tcl/Tk、Qt の翻訳、カラーマップ表）。コピー・公開用に dist\DCView-<版>-win64.zip を作成
+- Write-speed test without a camera: DCView.exe --bench-write FOLDER
+  カメラなしの書き込み速度測定：DCView.exe --bench-write フォルダ
+- HIS write mode chosen by destination (his_write_mode auto): local drives one by one (parallel writes ahead made NTFS fill gaps with zeros, 29 MB/s), network drives unbuffered x16
+  HIS の書き方を保存先で自動選択（his_write_mode auto）：ローカルは 1 枚ずつ（先回りの同時書き込みは NTFS の 0 埋めで 29 MB/s まで低下）、ネットワークはキャッシュなし 16 本
+- Write buffer prepared a few seconds ahead, little by little, instead of all at start (preparing tens of GB slowed writing)
+  書き出しバッファを開始時にまとめてではなく、数秒分を先回りして少しずつ確保（数十 GB の一括確保が書き込みを遅らせていた）
+- HIS: binning / rotation / crop with writer_threads (4) workers instead of 2; wide horizontal software binning about 4x faster
+  HIS：ビニング・回転・切り出しを 2 本から writer_threads（4 本）で並行処理。横方向の大きなソフトビニングを約 4 倍高速化
+
+Tested with / 確認環境: Windows, DCAM-API 25.10.7045, ORCA-spark C11440-36U

@@ -1,0 +1,249 @@
+"""
+ROI handling in the HiPic style: up to 10 numbered ROIs (0-9) of type
+rectangle, ellipse or line drawn on the image, with statistics and profiles.
+
+Coordinates are those of the displayed image (after rotation / flip).
+"""
+import math
+
+import numpy as np
+import pyqtgraph as pg
+from pyqtgraph.Qt import QtCore
+from .i18n import tr
+
+MAX_ROIS = 10
+COLORS = ["#ffd400", "#00e5ff", "#ff4fd8", "#7CFC00", "#ff8c00",
+          "#1e90ff", "#ff3b3b", "#c0c0ff", "#ffffff", "#00ff9c"]
+
+# HiPic RemoteEx ROI type numbers (ImgRoiGet/Set); 7 = ellipse is a DCView extension
+HIPIC_TYPE = {"point": 1, "line": 3, "rect": 4, "ellipse": 7}
+TYPE_FROM_HIPIC = {1: "point", 3: "line", 4: "rect", 5: "rect", 6: "rect", 7: "ellipse"}
+TYPE_LABEL = {"rect": tr("矩形"), "ellipse": tr("楕円"), "line": tr("ライン"), "point": tr("点")}
+
+
+class _Ellipse(pg.EllipseROI):
+    """Axis-aligned ellipse (rotation handle removed)."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        for h in list(self.getHandles()):
+            if getattr(h, "typ", "") == "r":
+                self.removeHandle(h)
+        self.addScaleHandle([1, 1], [0, 0])
+        self.addScaleHandle([0, 0], [1, 1])
+
+
+class RoiItem:
+    def __init__(self, idx, kind, item, label):
+        self.idx = idx
+        self.kind = kind
+        self.item = item
+        self.label = label
+
+    # geometry in image pixel coordinates
+    def rect(self):
+        """(x, y, dx, dy). For a line: start point and delta to end point."""
+        if self.kind == "line":
+            (x0, y0), (x1, y1) = self.endpoints()
+            return x0, y0, x1 - x0, y1 - y0
+        p, s = self.item.pos(), self.item.size()
+        return p.x(), p.y(), s.x(), s.y()
+
+    def endpoints(self):
+        hs = self.item.getHandles()
+        o = self.item.pos()
+        return [(o.x() + h.pos().x(), o.y() + h.pos().y()) for h in hs[:2]]
+
+
+class RoiManager(QtCore.QObject):
+    changed = QtCore.Signal()          # geometry / list changed
+    selectionChanged = QtCore.Signal(int)
+
+    def __init__(self, viewbox):
+        super().__init__()
+        self.vb = viewbox
+        self.rois = {}                 # idx -> RoiItem
+        self.selected = None
+
+    # ---------------------------------------------------------- creation
+    def free_index(self):
+        for i in range(MAX_ROIS):
+            if i not in self.rois:
+                return i
+        return None
+
+    def add(self, kind, x, y, dx, dy, idx=None):
+        if idx is None:
+            idx = self.free_index()
+            if idx is None:
+                return None
+        if idx in self.rois:
+            self.remove(idx)
+        pen = pg.mkPen(COLORS[idx % len(COLORS)], width=2)
+        hover = pg.mkPen(COLORS[idx % len(COLORS)], width=3)
+        if kind == "line":
+            item = pg.LineSegmentROI([(x, y), (x + dx, y + dy)], pen=pen, hoverPen=hover)
+        elif kind == "ellipse":
+            item = _Ellipse((x, y), (max(dx, 2), max(dy, 2)), pen=pen, hoverPen=hover,
+                            removable=True)
+        else:
+            if kind == "point":
+                dx = dy = 1
+            item = pg.RectROI((x, y), (max(dx, 1), max(dy, 1)), pen=pen, hoverPen=hover,
+                              removable=True)
+            item.addScaleHandle([0, 0], [1, 1])
+        if kind != "line":
+            item.translateSnap = True
+            item.scaleSnap = True
+        item.setZValue(20)
+        label = pg.TextItem(str(idx), color=COLORS[idx % len(COLORS)], anchor=(0, 1))
+        label.setZValue(21)
+        self.vb.addItem(item)
+        self.vb.addItem(label)
+        r = RoiItem(idx, kind, item, label)
+        self.rois[idx] = r
+        item.sigRegionChanged.connect(lambda *_: self._moved(r))
+        item.sigClicked.connect(lambda *_: self.select(idx))
+        item.sigRemoveRequested.connect(lambda *_: self.remove(idx))
+        item.setAcceptedMouseButtons(QtCore.Qt.MouseButton.LeftButton)
+        self._moved(r)
+        self.select(idx)
+        return idx
+
+    def add_default(self, kind, img_shape):
+        h, w = img_shape
+        if kind == "line":
+            return self.add("line", w * 0.25, h * 0.5, w * 0.5, 0)
+        return self.add(kind, int(w * 0.375), int(h * 0.375), int(w * 0.25), int(h * 0.25))
+
+    def remove(self, idx):
+        r = self.rois.pop(idx, None)
+        if r is None:
+            return
+        self.vb.removeItem(r.item)
+        self.vb.removeItem(r.label)
+        if self.selected == idx:
+            self.selected = next(iter(self.rois), None)
+            self.selectionChanged.emit(-1 if self.selected is None else self.selected)
+        self.changed.emit()
+
+    def clear(self):
+        for i in list(self.rois):
+            self.remove(i)
+
+    def select(self, idx):
+        self.selected = idx
+        for i, r in self.rois.items():
+            w = 3 if i == idx else 1.5
+            r.item.setPen(pg.mkPen(COLORS[i % len(COLORS)], width=w))
+        self.selectionChanged.emit(idx)
+
+    def _moved(self, r):
+        x, y, dx, dy = r.rect()
+        r.label.setPos(x, y)
+        self.changed.emit()
+
+    # ------------------------------------------------------- measurement
+    @staticmethod
+    def _bounds(x, y, dx, dy, shape):
+        h, w = shape
+        x0, y0 = int(math.floor(min(x, x + dx))), int(math.floor(min(y, y + dy)))
+        x1, y1 = int(math.ceil(max(x, x + dx))), int(math.ceil(max(y, y + dy)))
+        return max(0, x0), max(0, y0), min(w, x1), min(h, y1)
+
+    def region_values(self, img, kind, x, y, dx, dy):
+        """Pixel values inside a rect / ellipse / point. Returns (values, (x0,y0,x1,y1), mask)."""
+        if kind == "point":
+            xi, yi = int(x), int(y)
+            if 0 <= yi < img.shape[0] and 0 <= xi < img.shape[1]:
+                return img[yi:yi + 1, xi:xi + 1].ravel(), (xi, yi, xi + 1, yi + 1), None
+            return np.empty(0), None, None
+        x0, y0, x1, y1 = self._bounds(x, y, dx, dy, img.shape)
+        if x1 <= x0 or y1 <= y0:
+            return np.empty(0), None, None
+        sub = img[y0:y1, x0:x1]
+        if kind == "ellipse":
+            cx, cy = x + dx / 2.0, y + dy / 2.0
+            rx, ry = max(abs(dx) / 2.0, 0.5), max(abs(dy) / 2.0, 0.5)
+            yy, xx = np.mgrid[y0:y1, x0:x1]
+            mask = ((xx + 0.5 - cx) / rx) ** 2 + ((yy + 0.5 - cy) / ry) ** 2 <= 1.0
+            return sub[mask], (x0, y0, x1, y1), mask
+        return sub.ravel(), (x0, y0, x1, y1), None
+
+    def stats_for(self, img, kind, x, y, dx, dy):
+        if kind == "line":
+            prof = line_profile(img, x, y, x + dx, y + dy)
+            v = prof[1]
+        else:
+            v, _, _ = self.region_values(img, kind, x, y, dx, dy)
+        if v.size == 0:
+            return None
+        v = v.astype(np.float64)
+        imax = int(np.argmax(v))
+        return dict(mean=float(v.mean()), sd=float(v.std()), min=float(v.min()),
+                    max=float(v.max()), sum=float(v.sum()), n=int(v.size), argmax=imax)
+
+    def stats(self, img, idx):
+        r = self.rois.get(idx)
+        if r is None:
+            return None
+        return self.stats_for(img, r.kind, *r.rect())
+
+    def profile(self, img, idx, mode="auto"):
+        """Returns (x, y, label) or None.
+        mode: 'auto' | 'horizontal' | 'vertical'"""
+        r = self.rois.get(idx)
+        if r is None:
+            return None
+        x, y, dx, dy = r.rect()
+        if r.kind == "line":
+            d, v = line_profile(img, x, y, x + dx, y + dy)
+            return d, v, tr("ライン")
+        vals, b, mask = self.region_values(img, r.kind, x, y, dx, dy)
+        if b is None:
+            return None
+        x0, y0, x1, y1 = b
+        sub = img[y0:y1, x0:x1].astype(np.float64)
+        if mask is not None:
+            sub = np.where(mask, sub, np.nan)
+        if mode == "vertical":
+            with np.errstate(invalid="ignore"):
+                return np.arange(y0, y1), np.nanmean(sub, axis=1), tr("垂直積算（行ごとの平均）")
+        with np.errstate(invalid="ignore"):
+            return np.arange(x0, x1), np.nanmean(sub, axis=0), tr("水平積算（列ごとの平均）")
+
+
+def line_profile(img, x0, y0, x1, y1):
+    """Bilinear-interpolated profile along a line, one sample per pixel length.
+    Returns (distance, values)."""
+    length = math.hypot(x1 - x0, y1 - y0)
+    n = max(int(round(length)) + 1, 2)
+    t = np.linspace(0.0, 1.0, n)
+    # pixel centres are at +0.5 in display coordinates
+    xs = x0 + t * (x1 - x0) - 0.5
+    ys = y0 + t * (y1 - y0) - 0.5
+    h, w = img.shape
+    xs = np.clip(xs, 0, w - 1)
+    ys = np.clip(ys, 0, h - 1)
+    xi = np.floor(xs).astype(int)
+    yi = np.floor(ys).astype(int)
+    xi1 = np.minimum(xi + 1, w - 1)
+    yi1 = np.minimum(yi + 1, h - 1)
+    fx, fy = xs - xi, ys - yi
+    a = img[yi, xi] * (1 - fx) + img[yi, xi1] * fx
+    b = img[yi1, xi] * (1 - fx) + img[yi1, xi1] * fx
+    return t * length, a * (1 - fy) + b * fy
+
+
+def write_hipic_profile(path, xs, ys, roi_rect, ptype):
+    """Write a profile in the HiPic profile file format (*.prf, see HiPic manual appendix).
+    ptype: 1=line, 2=integrated horizontal, 3=integrated vertical."""
+    x, y, dx, dy = roi_rect
+    with open(path, "w", encoding="utf-8", newline="\r\n") as f:
+        f.write(';"HiPic 6.2 Profile"\n')
+        f.write(';"DCView"\n')
+        f.write(f";{int(x)},{int(y)},{int(x + dx)},{int(y + dy)}\n")
+        f.write(f";{len(xs)},0,{ptype}\n")
+        f.write(';1,1,"pixel",""\n')
+        for a, b in zip(xs, ys):
+            f.write(f"{a:g},{b:.6g}\n")

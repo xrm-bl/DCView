@@ -1,0 +1,5 @@
+# Keep Windows line endings for batch files (cmd.exe needs CRLF); normalise the rest.
+* text=auto
+*.bat text eol=crlf
+*.svg text
+LICENSE text

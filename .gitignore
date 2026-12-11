@@ -1,0 +1,19 @@
+# local settings and Python caches
+dcview_settings.json
+__pycache__/
+*.pyc
+
+# Hamamatsu material: obtain it from Hamamatsu, do not redistribute
+dcamsdk4/
+docs/
+
+# build output
+build/
+dist/
+*.spec
+
+# test output
+remote_image.tif
+remote_image.npy
+dcview_error*.log
+dcview_write_test.txt

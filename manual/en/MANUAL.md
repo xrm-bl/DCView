@@ -1,0 +1,304 @@
+# DCView User Manual
+
+DCView is a viewer and recorder for Hamamatsu DCAM-API cameras.
+Operation, file formats and remote control follow HiPic.
+
+- Installation: [INSTALL.md](INSTALL.md)
+- Remote commands: [REMOTE_COMMANDS.md](REMOTE_COMMANDS.md)
+- File formats: [FILE_FORMATS.md](FILE_FORMATS.md)
+
+---
+
+## 1. Start and camera selection
+
+Start with `DCView.bat` (exe version: `DCView.exe`).
+
+- With one camera, it opens directly.
+- With several cameras, a list with model and serial number appears. Select one and press OK (or double-click).
+  The camera used last time is preselected.
+- If no camera is found, a message asks you to check the connection, power and DCAM-API, and DCView exits.
+
+## 2. Screen layout
+
+```
+┌──────────────────────────────────────────┬────────────────────┐
+│ Histogram / LUT       Lower Upper Auto …  │ [Live][Acquire][Integrate][Software trigger] │
+│                                          │ Tabs: Camera / Display-ROI / Save / Remote  │
+│            Image (with scroll bars)       │                    │
+│                                          │                    │
+│ Cursor: X Y I   ROI: …   Zoom  Fit  1:1   │                    │
+├──────────────────────────────────────────┤                    │
+│ Tabs: Profile / ROI statistics            │ Status (fps, size, min/mean/max …) │
+└──────────────────────────────────────────┴────────────────────┘
+```
+
+Drag the border between image and profile to change their heights. Menus: “Language / 言語”, “View” and “Help”.
+
+**Zone colours**: “View” → “Zone colours…” sets the background of the histogram (LUT), the image background, the information line below the image (cursor, zoom), the profile / ROI statistics, the control panel and the status box separately. Choose a scheme (“Pale (standard)” = default, “Pale (grey)”, “No colours”) or click a colour to pick it. Changes show at once and are saved in the settings.
+
+## 3. Basic acquisition
+
+| Button | Action |
+|---|---|
+| Start / Stop live | Continuous acquisition and display |
+| Acquire | Acquire one frame and stop (HiPic Acquire) |
+| Integrate | Add up the set number of frames into one image (analog integration, chapter 5) |
+| Software trigger | Sends one trigger when the trigger source is “Software” |
+
+The live display updates as fast as the PC can draw (frames are skipped on a slow PC).
+**Recording and integration always use every frame; skipped display frames do not affect saved data.**
+
+## 4. Camera settings (Camera tab)
+
+**Applied immediately** (also during live)
+
+- Exposure [ms] (ORCA-spark: 0.026 ms to 10 s; rounded to the camera step and the actual value is shown)
+- Gain (CONTRAST GAIN 0–240)
+- Defect pixel correction
+- **Software binning** (H 1 / 2 / 4 / 8 / 16 / 32 / 64 × V 1 / 2 / 4 / 8 / 16): DCView **sums** pixel values. H and V are chosen separately
+  (e.g. 4 × 1, 64 × 2). Remainder pixels at the edges are dropped; sums above 65535 are clipped at 65535
+  (12-bit values are not clipped up to 16 pixels, e.g. 4 × 4). Applied to display and saving.
+  Combined with camera binning (below) the factors multiply. A running recording keeps the setting it started with
+
+**Applied at once** (live is stopped and restarted automatically; not possible while recording)
+
+- Binning (only values supported by the camera; ORCA-spark: 1×1 / 2×2)
+- Trigger: internal / external (edge) / external (level) / external (sync readout) / software
+- Trigger polarity: positive (rising) / negative (falling)
+- Ticking or unticking “Use subarray”
+
+**Applied with “Apply subarray values”**
+
+- Subarray X, Y, width, height (ORCA-spark: steps of 2 pixels). The numbers are sent together when you press the
+  button, so the camera is not restarted while you are still typing. While there are unapplied changes the button turns
+  blue and reads “(changes not applied yet)”. The button works only when “Use subarray” is ticked (ticking it uses the
+  current values).
+- “Use selected rectangle ROI as subarray” fills the values from a drawn rectangle ROI (without rotation / flip)
+
+## 5. Analog integration
+
+Set it up in “Analog integration” at the bottom of the Camera tab and start with the “Integrate” button.
+
+| Setting | Meaning |
+|---|---|
+| No. of exposures | Number of frames added (HiPic # of Exposures) |
+| Create 32-bit image | On: 32-bit; off: 16-bit (clipped at 65535) |
+| Clear on start | Off: add to the previous integration result |
+| Output the average (16-bit) | Average instead of sum (DCView extension) |
+
+- While running the button shows “Integrating 12 / 100”; pressing it aborts and shows the partial result.
+- When finished, live stops and the result is shown. Pixels saturated in any frame are shown in red.
+- Save the result with “Save current image” in the Save tab as TIFF (32-bit possible) or IMG.
+
+## 6. Display
+
+### Histogram / LUT (above the image)
+
+- Drag the triangles at both ends, or type “Lower” and “Upper”, to set the contrast (independent limits).
+- “Auto”: fit to the 0.5–99.5 % range on every frame (turned off when you adjust manually).
+- “Once”: auto-adjust once. “Full”: 0–4095. “Min–max”: minimum to maximum of the current frame.
+
+### Information line (below the image)
+
+- **Cursor**: X, Y and intensity at the mouse position (updated during live).
+- **ROI**: coordinates of the selected ROI (rectangle / ellipse: X, Y, width, height and bottom right;
+  line: start, end, length, angle) and its mean value.
+
+### Zoom and pan
+
+- Mouse wheel zooms, dragging pans.
+- When the zoomed image is larger than the view, the horizontal and vertical scroll bars become active
+  (the view stays inside the image).
+- “Zoom” shows the current zoom (100 % = one image pixel per screen pixel). Choose a value or type one and press Enter.
+- “Fit”: whole image. “1:1”: 100 %.
+
+### Image orientation (Display / ROI tab)
+
+- Rotation (0 / 90 / 180 / 270°, clockwise), flip horizontal, flip vertical.
+- **Applied to both display and saving** (rotation first, then flips). Recording uses the orientation at its start,
+  and `_info.json` records rotation / flip_h / flip_v. Images already in RAM keep their orientation.
+
+### Saturation
+
+With “Show saturated pixels (≥4095) in red” on, saturated pixels are overlaid in red,
+and the number of saturated pixels follows min / mean / max in the status box.
+
+## 7. ROIs and profiles
+
+- Press “Rectangle”, “Ellipse” or “Line” in the Display / ROI tab and drag on the image. Up to 10 ROIs (numbers 0–9).
+- Click to select, drag the handles to resize, drag to move. Delete key or “Delete selected ROI”; “Delete all”.
+- ROI coordinates are those of the displayed (= saved) image.
+- **Profile** tab: profile of the selected ROI.
+  Line: values along the line. Rectangle / ellipse: “Horizontal (mean per column)” or “Vertical (mean per row)”.
+  “Save profile…” writes HiPic profile format (.prf) or CSV.
+- **ROI statistics** tab: mean, SD, min, max, sum and pixel count of each ROI (click a row to select that ROI).
+
+## 8. Saving (Save tab)
+
+### Store to
+
+| Target | Contents |
+|---|---|
+| TIFF sequence | One file per frame (16-bit, uncompressed), default names `NAME0001.tif, NAME0002.tif …` |
+| IMG sequence | One HiPic ITEX file per frame (.img, with status string), default names `NAME0001.img …` |
+| HIS streaming | All frames in one HIS file (same as HiPic HD streaming) |
+| RAM | Acquire into memory, review, then save as TIFF sequence or HIS |
+
+### File names
+
+- Set by folder, prefix, start number and name pattern. The first and last names are shown.
+- Each storage target keeps its own name pattern; changing “Store to” also switches the pattern field.
+
+  | Target | Default pattern | Example (prefix image) |
+  |---|---|---|
+  | TIFF sequence, RAM | `{prefix}{num:04d}.tif` | `image0001.tif` |
+  | IMG sequence | `{prefix}{num:04d}.img` | `image0001.img` |
+  | HIS | `{prefix}.his` | `image.his` |
+
+  `{num:03d}` gives the 3 digits of HiPic (`image001.tif`). HIS files can also be numbered, e.g. `{prefix}{num:03d}.his`.
+  “Default” next to the pattern restores the default of the current target.
+- If the pattern cannot be used (no `{num}`, a name that is only an extension, …) the example line turns red with the reason and recording does not start.
+  A stored pattern that cannot be used is reset to the default at start-up.
+- When a RAM sequence is saved as IMG or HIS, the IMG or HIS pattern is used.
+- IMG and HIS files always get `.img` / `.his`. A TIFF or IMG pattern without `{num}` would give every file the same name, so recording does not start.
+- The start number does not change after recording. Recording again uses the same names, so you are asked before overwriting (remote `SeqStart` does not overwrite and returns `7,SeqStart,file exists: …`). Change the start number or prefix before the next recording.
+- If files with the same names exist, you are asked before overwriting.
+
+### Recording
+
+- Enter “Frames” and press “Record”. 0 means “until stop” (TIFF, IMG and HIS only). While recording the button reads “Abort”.
+- Progress is shown as frame counts: “Acquired 37 / 100” → “Written 90 / 100” if writing is still going on → “Saved 100 / 100”.
+- “Save only the selected ROI area”: crops to the selected rectangle ROI (bounding box for an ellipse).
+  Applies to recording (TIFF / IMG / HIS), saving from RAM, saving the current image and integration results.
+  Recording does not start with a line ROI or no ROI selected. Recording uses the ROI at its start; saving from RAM uses
+  the ROI at the time of saving (RAM keeps full frames, so the area can be chosen after reviewing)
+- “Stop live when recording ends” (default on): when the set number of frames is reached or recording is aborted,
+  live stops with the last frame on screen.
+- Every recording writes `_log.csv` (frame number, elapsed time [ms], framestamp; the first frame is 0) and
+  `_info.json` (settings, lost frames, …). See [FILE_FORMATS.md](FILE_FORMATS.md).
+
+### RAM recording
+
+1. Set “Store to” to “RAM” and enter the number of frames. The memory needed and the free memory are shown
+   (recording does not start unless 1 GB stays free). A full ORCA-spark frame is about 4.6 MB.
+2. Press “Record”.
+3. Review frame by frame with the slider in “RAM sequence” (the time of each frame is shown).
+4. “Save as TIFF seq.” / “Save as IMG seq.” / “Save as HIS”, or “Discard”. The folder and names above are used.
+
+- “Wrap-around”: keep acquiring until stopped and keep only the latest “Frames” images (to catch what happened just before).
+- You are asked for confirmation before an unsaved RAM sequence is discarded by a new recording or by quitting.
+
+### Save current image
+
+Saves the displayed image (latest live frame, RAM frame or integration result) as TIFF or HiPic ITEX (.img).
+
+### Write buffer (main memory)
+
+When recording a TIFF or IMG sequence or HIS, frames are first kept in main memory and then written. If the disk is
+temporarily slow (virus scan, other writes), frames collect here and are written when the disk catches up.
+Set it in “Write buffer (main memory)” in the Save tab.
+
+- **Share of free memory** (default 80 %): up to this share of the memory that is free when recording starts is used.
+  2 GB are always left for Windows and other programs.
+- **Prepare memory ahead (recommended)**: about 2 s of memory is prepared in advance and more is added in the
+  background, little by little, as frames pile up (up to the share above). If nothing piles up, only a few seconds of
+  memory are used. If off, memory is taken at the moment it is needed, which can lose frames with fast cameras.
+  Preparing stops if free memory falls below 2 GB. (Earlier versions prepared the whole buffer at start; preparing
+  tens of GB loaded the PC so much that writing could fall behind.)
+- The buffer holds the original frames, before software binning, rotation and cropping (done on the writing side):
+  even when the saved data is small, each waiting frame uses the memory of a full frame.
+- When not recording, an estimate is shown: “Free … GB → … GB (… frames), lasts about … s if writing stalls”
+  (seconds from the live frame rate).
+- While recording: “Waiting N / M frames” (frames waiting to be written / buffer size), the peak and the memory prepared. The text turns
+  orange above one half and red above 90 %. If it stays red, the disk is too slow for the frame rate.
+- The memory is released as soon as recording ends. The peak is kept in `_info.json`
+  (`buffer_peak_frames`, `buffer_peak_gb`).
+- Frames that arrive while the buffer is full are lost (visible as framestamp jumps in `_log.csv`).
+- RAM capture does not use this setting; it prepares memory for all frames before it starts.
+
+### Recording with fast cameras (ORCA-Fire and other CoaXPress cameras)
+
+The acquisition thread only copies frames out of the camera buffer; binning, rotation, cropping and writing run in
+separate threads in parallel. The camera ring buffer holds about 2 s of frames (up to 4 GB).
+In a test simulating ORCA-Fire full frames (4432 × 2368, 115 frames/s, about 2.4 GB/s), HIS, RAM and integration
+recorded without lost frames (not yet confirmed with the real camera).
+
+- **Use HIS or RAM.** A TIFF sequence creates one file per frame, which adds file system load.
+- Save to an NVMe SSD that sustains 2.5 GB/s or more (not the system drive).
+- On a network drive, prefer HIS: there it is written with several writes at a time (`his_write_mode` = `auto`),
+  which is faster than one by one. If it is still not enough, record to a local NVMe SSD and move the files afterwards.
+- Excluding the data folder from real-time virus scanning (e.g. Windows Defender) makes writing steadier.
+- RAM recording prepares its memory before starting, so large frame counts take a few seconds to start.
+- If frames are lost, increase the write-buffer share or `ring_buffer_s` (chapter 11).
+- See also Hamamatsu's “PC Recommendations” (e.g. disabling CPU power saving).
+
+## 9. Remote control (Remote tab)
+
+DCView can be controlled with HiPic RemoteEx-compatible commands. See [REMOTE_COMMANDS.md](REMOTE_COMMANDS.md).
+
+| Item | Meaning |
+|---|---|
+| Enable RemoteEx-compatible server | Start listening |
+| Command port / data port | Default 1001 / 1002 |
+| Accept from | “This PC only” (default) or “All networks” |
+| Allowed IPs | With “All networks”: client addresses allowed (comma separated, `*` allowed; empty = any) |
+| Communication log | Received commands and responses |
+
+**There is no authentication. Use only on a trusted network.**
+
+## 10. Language
+
+Choose Japanese / English in the menu “Language / 言語”; it applies from the next start.
+`--lang en` at start-up switches to English for that session.
+
+## 11. Settings file
+
+Settings are saved to `dcview_settings.json` in the DCView folder when DCView exits and restored at the next start.
+Items not on screen can be edited in this file (edit it while DCView is not running).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `saturation_level` | 2^bits−1 (4095) | Value regarded as saturated |
+| `nbuf` | 64 | Minimum frames in the camera ring buffer |
+| `ring_buffer_s` | 2.0 | Ring buffer length in seconds at the current frame rate |
+| `ring_buffer_max_gb` | 4.0 | Memory limit of the ring buffer [GB] |
+| `write_buffer_percent` | 80 | Share of free memory used for the write buffer [%] (same as in the Save tab) |
+| `write_buffer_prefill` | true | Prepare the write buffer ahead, little by little |
+| `his_write_mode` | `auto` | How HIS is written. `auto`: local drives one write after the other, network drives unbuffered with several writes at a time (the fastest way for each). `simple` / `parallel` / `unbuffered` to fix it |
+| `his_io_threads` | 16 | Writes in flight for `parallel` and `unbuffered` |
+| `his_block_mb` | 32 | Size of each unbuffered write [MB] |
+| `writer_threads` | 4 | Parallel TIFF writers |
+| `soft_bin_h` / `soft_bin_v` | 1 / 1 | Software binning (H, V) |
+| `save_roi_only` | false | Save only the ROI area |
+| `remote_appinfo` | `DCView` | Answer of `Appinfo(type)`; `HiPic` for old HiPic-only clients |
+| `remote_scope` / `remote_allowed` | `local` / empty | Remote access scope and allowed IPs |
+| `language` | `ja` | `ja` / `en` |
+| `zone_colors` | pale (standard) | Background colour per zone (`#RRGGBB`; empty = none) |
+
+Delete the file to return to the default settings.
+
+## 12. Troubleshooting
+
+| Symptom | Remedy |
+|---|---|
+| “No camera found” | Check cable and power. Check that DCAM-API is installed and no other software (e.g. HiPic) is using the camera |
+| `python` only prints “Python” | Windows placeholder; use `py` (see INSTALL.md) |
+| Lost frames (“lost N”) | Save to a fast SSD, use HIS or RAM, increase the write-buffer share or `ring_buffer_s`, exclude the data folder from virus scanning (chapter 8, fast cameras) |
+| RAM recording does not start | Not enough free memory. Reduce frames, or make images smaller with subarray / binning |
+| Remote connection from another PC fails | Set “Accept from” to “All networks”, check “Allowed IPs”, allow ports 1001 / 1002 in Windows Firewall |
+| Remote server cannot start | The port is used by other software (e.g. HiPic). Change the port or close that software |
+| Buttons respond slowly | Lower the zoom, turn off auto contrast, use fewer ROIs |
+| Settings are broken | Quit DCView and delete `dcview_settings.json` |
+
+## 13. Known limitations
+
+- Only the ORCA-spark (C11440-36U) has been tested. ORCA-Fire and other CoaXPress cameras have only been checked for speed in simulation.
+- Selecting among several cameras has not been tested with two or more real cameras.
+- HIS frame time stamps are written in seconds; how HiPic displays them has not been checked.
+- Photon counting, the DCIMG format and HiPic corrections (background, shading) are not supported.
+- RAM sequences are saved from DCView's Save tab (different from HiPic's sequence window).
+
+## 14. License
+
+DCView is released under the GNU General Public License v3.0 (`LICENSE`).
+DCAM-API, HiPic and ORCA are products / trademarks of Hamamatsu Photonics K.K. DCView is not a Hamamatsu product.

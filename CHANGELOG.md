@@ -1,5 +1,14 @@
 # Changelog / 変更履歴
 
+## 1.0.1 — 2026-12-12
+
+- Rectangle and ellipse ROIs: handles at the middle of each side change only the height or only the width
+  矩形・楕円の ROI：各辺の中央のハンドルで、高さだけ・幅だけを変更できるように
+- Shift + drag draws a square / circle ROI
+  Shift を押しながらドラッグで正方形・真円の ROI
+- Profile: intensity axis automatic or fixed (check box, lower / upper limits)
+  プロファイル：強度軸の自動調整のオン／オフ（下限・上限を指定可）
+
 ## 1.0.0 — 2026-12-11
 
 First release / 最初の公開版

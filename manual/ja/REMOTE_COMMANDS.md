@@ -59,7 +59,7 @@ DCView は HiPic の RemoteEx と同じ方式の TCP コマンドで外部から
 | コマンド | 応答の例 | 内容 |
 |---|---|---|
 | `Appinfo(type)` | `0,Appinfo,DCView` | アプリ名（設定 `remote_appinfo` で変更可） |
-| `Appinfo(version)` | `0,Appinfo,DCView 1.0.0` | バージョン |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.0.1` | バージョン |
 | `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView のフォルダ |
 | `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | 互換のため受け付けます（何もしません） |
 | `Status()` | `0,Status,idle` / `0,Status,busy,Live` | 全体の状態 |

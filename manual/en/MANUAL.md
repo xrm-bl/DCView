@@ -126,11 +126,20 @@ and the number of saturated pixels follows min / mean / max in the status box.
 ## 7. ROIs and profiles
 
 - Press “Rectangle”, “Ellipse” or “Line” in the Display / ROI tab and drag on the image. Up to 10 ROIs (numbers 0–9).
-- Click to select, drag the handles to resize, drag to move. Delete key or “Delete selected ROI”; “Delete all”.
+  Drag **with Shift held** for a square or circle (same number of pixels in width and height; Shift may also be pressed during the drag).
+- Click to select, drag the handles (◇) to resize, drag to move. Delete key or “Delete selected ROI”; “Delete all”.
+- Handles of rectangles and ellipses:
+  - **Middle of each side** (on an ellipse: its top, bottom, left and right points): top / bottom change only the
+    height, left / right only the width; the opposite side stays where it is.
+  - **Corners** (top left, bottom right): width and height together; the opposite corner stays.
+  - The diagonal handle of an ellipse: size around the centre.
 - ROI coordinates are those of the displayed (= saved) image.
 - **Profile** tab: profile of the selected ROI.
   Line: values along the line. Rectangle / ellipse: “Horizontal (mean per column)” or “Vertical (mean per row)”.
   “Save profile…” writes HiPic profile format (.prf) or CSV.
+  **Auto intensity axis**: on (default), the vertical axis follows the data. Off keeps the range shown at that
+  moment; Lower / Upper set it as numbers. Zooming or dragging the vertical axis with the mouse also fixes it; the
+  “A” button at the bottom left of the plot makes it automatic again. The setting is saved on exit.
 - **ROI statistics** tab: mean, SD, min, max, sum and pixel count of each ROI (click a row to select that ROI).
 
 ## 8. Saving (Save tab)
@@ -270,6 +279,7 @@ Items not on screen can be edited in this file (edit it while DCView is not runn
 | `writer_threads` | 4 | Parallel TIFF writers |
 | `soft_bin_h` / `soft_bin_v` | 1 / 1 | Software binning (H, V) |
 | `save_roi_only` | false | Save only the ROI area |
+| `profile_auto_y` / `profile_y_range` | true / [0, 4095] | Profile intensity axis automatic, and its limits when fixed |
 | `remote_appinfo` | `DCView` | Answer of `Appinfo(type)`; `HiPic` for old HiPic-only clients |
 | `remote_scope` / `remote_allowed` | `local` / empty | Remote access scope and allowed IPs |
 | `language` | `ja` | `ja` / `en` |

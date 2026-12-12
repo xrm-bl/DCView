@@ -68,6 +68,8 @@ DEFAULTS = {
     "soft_bin_h": 1,
     "soft_bin_v": 1,
     "save_roi_only": False,
+    "profile_auto_y": True,         # profile plot: intensity axis follows the data
+    "profile_y_range": [0, 4095],   # used when profile_auto_y is off
     "zone_colors": dict(theme.DEFAULT),   # pale background per window zone (see theme.py)
     "write_buffer_percent": 80,     # main-memory buffer for streaming: % of free memory at start
     "write_buffer_prefill": True,   # prepare buffer memory a few seconds ahead of need, in the background
@@ -130,7 +132,8 @@ def save_settings(s):
 
 # ====================================================================== drawing
 class DrawViewBox(pg.ViewBox):
-    """ViewBox that can draw a rectangle / ellipse / line ROI by mouse drag."""
+    """ViewBox that can draw a rectangle / ellipse / line ROI by mouse drag
+    (with Shift: square / circle)."""
     drawn = QtCore.Signal(str, float, float, float, float)
 
     def __init__(self, *a, **kw):
@@ -144,6 +147,15 @@ class DrawViewBox(pg.ViewBox):
         ev.accept()
         p0 = self.mapSceneToView(ev.buttonDownScenePos())
         p1 = self.mapSceneToView(ev.scenePos())
+        # Shift held: square / circle (equal width and height, from the start point
+        # towards the cursor); checked on every move, so Shift may be pressed mid-drag
+        square = (self.draw_kind in ("rect", "ellipse")
+                  and bool(ev.modifiers() & QtCore.Qt.KeyboardModifier.ShiftModifier))
+        if square:
+            dx, dy = p1.x() - p0.x(), p1.y() - p0.y()
+            side = max(abs(dx), abs(dy))
+            p1 = QtCore.QPointF(p0.x() + (side if dx >= 0 else -side),
+                                p0.y() + (side if dy >= 0 else -side))
         if ev.isStart():
             if self.draw_kind == "line":
                 self._rubber = QtWidgets.QGraphicsLineItem()
@@ -169,6 +181,12 @@ class DrawViewBox(pg.ViewBox):
             kind, self.draw_kind = self.draw_kind, None
             if kind == "line":
                 self.drawn.emit(kind, p0.x(), p0.y(), p1.x() - p0.x(), p1.y() - p0.y())
+            elif square:
+                # same whole number of pixels for width and height
+                side = max(1, round(abs(p1.x() - p0.x())))
+                x0 = round(p0.x()) if p1.x() >= p0.x() else round(p0.x()) - side
+                y0 = round(p0.y()) if p1.y() >= p0.y() else round(p0.y()) - side
+                self.drawn.emit(kind, x0, y0, side, side)
             else:
                 x0, x1 = sorted((p0.x(), p1.x()))
                 y0, y1 = sorted((p0.y(), p1.y()))
@@ -323,6 +341,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self.prof_mode.addItem(tr("垂直（行ごと）"), "vertical")
         self.prof_mode.currentIndexChanged.connect(lambda *_: self._update_profile())
         h.addWidget(self.prof_mode)
+        h.addSpacing(16)
+        self.prof_auto = QtWidgets.QCheckBox(tr("強度軸を自動調整"))
+        self.prof_auto.setToolTip(tr("オフにすると強度軸の範囲を固定します（下限・上限で指定。グラフ上のマウス操作でも変えられます）"))
+        h.addWidget(self.prof_auto)
+        self.prof_lo = QtWidgets.QDoubleSpinBox()
+        self.prof_hi = QtWidgets.QDoubleSpinBox()
+        for sb, lab in ((self.prof_lo, tr("下限")), (self.prof_hi, tr("上限"))):
+            sb.setRange(-1e12, 1e12)
+            sb.setDecimals(1)
+            sb.setKeyboardTracking(False)
+            sb.setMinimumWidth(80)
+            h.addWidget(QtWidgets.QLabel(lab))
+            h.addWidget(sb)
         h.addStretch(1)
         b = QtWidgets.QPushButton(tr("プロファイル保存…"))
         b.clicked.connect(self._save_profile)
@@ -333,6 +364,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self.prof_plot.setLabel("left", tr("強度"))
         self.prof_curve = self.prof_plot.plot(pen=pg.mkPen("#ffd400", width=1.5))
         pl.addWidget(self.prof_plot)
+        lo, hi = (list(self.s.get("profile_y_range") or [0, 4095]) + [0, 4095])[:2]
+        self.prof_lo.setValue(float(lo))
+        self.prof_hi.setValue(float(hi))
+        self.prof_auto.setChecked(bool(self.s.get("profile_auto_y", True)))
+        self._prof_y_auto(self.prof_auto.isChecked(), keep_current=False)
+        self.prof_auto.toggled.connect(self._prof_y_auto)
+        self.prof_lo.valueChanged.connect(lambda *_: self._prof_y_fixed())
+        self.prof_hi.valueChanged.connect(lambda *_: self._prof_y_fixed())
+        pvb = self.prof_plot.getViewBox()
+        pvb.sigRangeChangedManually.connect(lambda *_: self._prof_y_from_plot(manual=True))
+        pvb.sigStateChanged.connect(lambda *_: self._prof_y_from_plot())
         bottom.addTab(pw, tr("プロファイル"))
 
         # ROI table tab
@@ -924,6 +966,8 @@ class MainWindow(QtWidgets.QMainWindow):
             stop_live_after_record=self.stop_after.isChecked(),
             soft_bin_h=self.sbin_h.currentData(), soft_bin_v=self.sbin_v.currentData(),
             save_roi_only=self.roi_only.isChecked(),
+            profile_auto_y=self.prof_auto.isChecked(),
+            profile_y_range=[self.prof_lo.value(), self.prof_hi.value()],
             write_buffer_percent=self.buf_pct.value(), write_buffer_prefill=self.buf_prefill.isChecked(),
             ai_n=self.ai_n.value(), ai_32bit=self.ai_32.isChecked(),
             ai_clear=self.ai_clear.isChecked(), ai_mean=self.ai_mean.isChecked(), folder=self.folder.text(), prefix=self.prefix.text(),
@@ -1383,6 +1427,56 @@ class MainWindow(QtWidgets.QMainWindow):
             b.blockSignals(False)
         if self.roiman.add(kind, x, y, dx, dy) is None:
             self._msg(tr("ROIは10個までです"))
+
+    # ---------------------------------------------------------------- profile intensity axis
+    def _prof_y_auto(self, on, keep_current=True):
+        """Intensity axis of the profile: follow the data (on) or keep the range (off).
+        Switching off keeps the range shown at that moment (keep_current); at start-up the
+        stored limits are used instead."""
+        vb = self.prof_plot.getViewBox()
+        for sb in (self.prof_lo, self.prof_hi):
+            sb.setEnabled(not on)
+        if on:
+            vb.enableAutoRange(axis=pg.ViewBox.YAxis, enable=True)
+            return
+        vb.enableAutoRange(axis=pg.ViewBox.YAxis, enable=False)
+        if keep_current and self.prof_curve.yData is not None and len(self.prof_curve.yData):
+            lo, hi = vb.viewRange()[1]
+            for sb, v in ((self.prof_lo, lo), (self.prof_hi, hi)):
+                sb.blockSignals(True)
+                sb.setValue(round(v, 1))
+                sb.blockSignals(False)
+        self._prof_y_fixed()
+
+    def _prof_y_fixed(self):
+        if self.prof_auto.isChecked():
+            return
+        lo, hi = self.prof_lo.value(), self.prof_hi.value()
+        if hi <= lo:
+            hi = lo + 1
+        self.prof_plot.getViewBox().setYRange(lo, hi, padding=0)
+
+    def _prof_y_from_plot(self, manual=False):
+        """Keep the check box and the limits in step with the plot: zooming or panning the
+        intensity axis with the mouse fixes it; the plot's "A" button makes it automatic."""
+        vb = self.prof_plot.getViewBox()
+        auto_y = bool(vb.autoRangeEnabled()[1])
+        if manual:
+            auto_y = False
+        if auto_y != self.prof_auto.isChecked():
+            self.prof_auto.blockSignals(True)
+            self.prof_auto.setChecked(auto_y)
+            self.prof_auto.blockSignals(False)
+            for sb in (self.prof_lo, self.prof_hi):
+                sb.setEnabled(not auto_y)
+            if not auto_y:
+                vb.enableAutoRange(axis=pg.ViewBox.YAxis, enable=False)
+        if not auto_y:
+            lo, hi = vb.viewRange()[1]
+            for sb, v in ((self.prof_lo, lo), (self.prof_hi, hi)):
+                sb.blockSignals(True)
+                sb.setValue(round(v, 1))
+                sb.blockSignals(False)
 
     def _roi_delete_selected(self):
         if self.roiman.selected is not None:

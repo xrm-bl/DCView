@@ -21,6 +21,16 @@ TYPE_FROM_HIPIC = {1: "point", 3: "line", 4: "rect", 5: "rect", 6: "rect", 7: "e
 TYPE_LABEL = {"rect": tr("矩形"), "ellipse": tr("楕円"), "line": tr("ライン"), "point": tr("点")}
 
 
+def add_side_handles(item):
+    """Handles at the middle of each side: dragging one changes only the width (left / right)
+    or only the height (top / bottom); the opposite side stays where it is.
+    On an ellipse these points lie on the outline (its leftmost, topmost ... points)."""
+    item.addScaleHandle([0.5, 1], [0.5, 0])    # top / bottom edge -> height only
+    item.addScaleHandle([0.5, 0], [0.5, 1])
+    item.addScaleHandle([0, 0.5], [1, 0.5])    # left / right edge -> width only
+    item.addScaleHandle([1, 0.5], [0, 0.5])
+
+
 class _Ellipse(pg.EllipseROI):
     """Axis-aligned ellipse (rotation handle removed)."""
 
@@ -31,6 +41,7 @@ class _Ellipse(pg.EllipseROI):
                 self.removeHandle(h)
         self.addScaleHandle([1, 1], [0, 0])
         self.addScaleHandle([0, 0], [1, 1])
+        add_side_handles(self)
 
 
 class RoiItem:
@@ -92,6 +103,8 @@ class RoiManager(QtCore.QObject):
             item = pg.RectROI((x, y), (max(dx, 1), max(dy, 1)), pen=pen, hoverPen=hover,
                               removable=True)
             item.addScaleHandle([0, 0], [1, 1])
+            if kind != "point":
+                add_side_handles(item)
         if kind != "line":
             item.translateSnap = True
             item.scaleSnap = True

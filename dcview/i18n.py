@@ -347,6 +347,9 @@ EN = {
     "\n命名規則は TIFF と HIS で別々に覚えます（RAM は TIFF と同じ）。HIS 形式では拡張子が .his になります":
         "\nTIFF and HIS each keep their own pattern (RAM uses the TIFF one). HIS files always get .his",
     "既定": "Default",
+    "強度軸を自動調整": "Auto intensity axis",
+    "オフにすると強度軸の範囲を固定します（下限・上限で指定。グラフ上のマウス操作でも変えられます）":
+        "Off: the intensity axis keeps a fixed range (set by Min / Max, or with the mouse on the plot)",
     "命名規則に {num} がありません（全部同じ名前になります）。「既定」で戻せます":
         "The pattern has no {num} (every file would get the same name). “Default” restores it",
     "ファイル名が拡張子だけになります。接頭辞か命名規則を入れてください":

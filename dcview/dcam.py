@@ -1,3 +1,6 @@
+# For end use and not for commercial purposes.
+# (Statement required by section 1.4 of the Hamamatsu DCAM-SDK4 licence agreement for
+#  published source code that shows part of the communication protocol of DCAM-API.)
 """
 Minimal ctypes wrapper for Hamamatsu DCAM-API (dcamapi4).
 
@@ -45,6 +48,23 @@ DCAM_IDSTR_CAMERAID = 0x04000102
 DCAM_IDSTR_VENDOR = 0x04000103
 DCAM_IDSTR_MODEL = 0x04000104
 DCAM_IDSTR_CAMERAVERSION = 0x04000105
+DCAM_IDSTR_DRIVERVERSION = 0x04000106
+DCAM_IDSTR_MODULEVERSION = 0x04000107
+DCAM_IDSTR_DCAMAPIVERSION = 0x04000108
+DCAM_IDSTR_CAMERA_SERIESNAME = 0x0400012C
+
+# ---- property listing (dcamprop_getnextid / getattr / getname / getvaluetext) ----
+DCAMPROP_OPTION_SUPPORT = 0x00000000
+DCAMPROP_ATTR_HASRANGE = 0x80000000
+DCAMPROP_ATTR_HASSTEP = 0x40000000
+DCAMPROP_ATTR_HASDEFAULT = 0x20000000
+DCAMPROP_ATTR_HASVALUETEXT = 0x10000000
+DCAMPROP_ATTR_WRITABLE = 0x00020000
+DCAMPROP_ATTR_READABLE = 0x00010000
+DCAMPROP_TYPE_MASK = 0x0000000F
+DCAMPROP_TYPE_NAMES = {1: "mode", 2: "long", 3: "real"}
+DCAMPROP_ATTR2_ARRAYBASE = 0x08000000
+DCAMPROP_UNIT_NAMES = {1: "s", 2: "°C", 3: "K", 4: "m/s", 5: "1/s", 6: "°", 7: "µm"}
 
 # ---- properties -------------------------------------------------------------
 DCAM_IDPROP_TRIGGERSOURCE = 0x00100110
@@ -88,6 +108,21 @@ class DCAMAPI_INIT(C.Structure):
                 ("initoptionbytes", int32),
                 ("initoption", C.POINTER(int32)),
                 ("guid", C.c_void_p)]
+
+
+class DCAMPROP_ATTR(C.Structure):
+    _fields_ = [("cbSize", int32), ("iProp", int32), ("option", int32), ("iReserved1", int32),
+                ("attribute", int32), ("iGroup", int32), ("iUnit", int32), ("attribute2", int32),
+                ("valuemin", C.c_double), ("valuemax", C.c_double),
+                ("valuestep", C.c_double), ("valuedefault", C.c_double),
+                ("nMaxChannel", int32), ("iReserved3", int32), ("nMaxView", int32),
+                ("iProp_NumberOfElement", int32), ("iProp_ArrayBase", int32),
+                ("iPropStep_Element", int32)]
+
+
+class DCAMPROP_VALUETEXT(C.Structure):
+    _fields_ = [("cbSize", int32), ("iProp", int32), ("value", C.c_double),
+                ("text", C.c_char_p), ("textbytes", int32)]
 
 
 class DCAMDEV_OPEN(C.Structure):
@@ -167,6 +202,10 @@ def _load():
         "dcamdev_getstring": [HDCAM, C.POINTER(DCAMDEV_STRING)],
         "dcamprop_getvalue": [HDCAM, int32, C.POINTER(C.c_double)],
         "dcamprop_setvalue": [HDCAM, int32, C.c_double],
+        "dcamprop_getattr": [HDCAM, C.POINTER(DCAMPROP_ATTR)],
+        "dcamprop_getnextid": [HDCAM, C.POINTER(int32), int32],
+        "dcamprop_getname": [HDCAM, int32, C.c_char_p, int32],
+        "dcamprop_getvaluetext": [HDCAM, C.POINTER(DCAMPROP_VALUETEXT)],
         "dcambuf_alloc": [HDCAM, int32],
         "dcambuf_release": [HDCAM, int32],
         "dcambuf_lockframe": [HDCAM, C.POINTER(DCAMBUF_FRAME)],
@@ -302,6 +341,69 @@ class DcamCamera:
             raise DcamError("dcamprop", 0x80000807, "camera is closed")
         _check("dcamprop_setvalue", _lib.dcamprop_setvalue(self.hdcam, iprop, float(value)), self.hdcam)
         return self.getprop(iprop)
+
+    def info_strings(self):
+        """Identification of the camera and its software, as [(label, text), ...]."""
+        items = (("Vendor", DCAM_IDSTR_VENDOR), ("Model", DCAM_IDSTR_MODEL),
+                 ("Series", DCAM_IDSTR_CAMERA_SERIESNAME), ("Camera ID", DCAM_IDSTR_CAMERAID),
+                 ("Bus", DCAM_IDSTR_BUS), ("Camera version", DCAM_IDSTR_CAMERAVERSION),
+                 ("Driver version", DCAM_IDSTR_DRIVERVERSION),
+                 ("Module version", DCAM_IDSTR_MODULEVERSION),
+                 ("DCAM-API version", DCAM_IDSTR_DCAMAPIVERSION))
+        if self.hdcam is None:
+            return []
+        return [(label, text) for label, text in ((lb, self.get_string(i)) for lb, i in items) if text]
+
+    def list_properties(self):
+        """Every property the camera supports, in the order DCAM lists them. Each entry is a
+        dict: id, name, value, text (name of the value for mode properties), unit, type,
+        min, max, step, default (None when the camera gives none), readable, writable,
+        array (True: one value per element / view; only the first one is listed).
+        Reading values is allowed while the camera is capturing."""
+        if self.hdcam is None:
+            return []
+        out = []
+        iprop = int32(0)
+        buf = C.create_string_buffer(64)
+        while len(out) < 2000:
+            if _lib.dcamprop_getnextid(self.hdcam, C.byref(iprop), DCAMPROP_OPTION_SUPPORT) < 0:
+                break
+            pid = iprop.value
+            if pid == 0:
+                break
+            name = ""
+            if _lib.dcamprop_getname(self.hdcam, pid, buf, len(buf)) >= 0:
+                name = buf.value.decode(errors="replace")
+            a = DCAMPROP_ATTR()
+            a.cbSize = C.sizeof(DCAMPROP_ATTR)
+            a.iProp = pid
+            have_attr = _lib.dcamprop_getattr(self.hdcam, C.byref(a)) >= 0
+            attr = a.attribute & 0xFFFFFFFF if have_attr else 0
+            d = dict(id=pid, name=name, value=None, text="", unit="", type="",
+                     min=None, max=None, step=None, default=None,
+                     readable=bool(attr & DCAMPROP_ATTR_READABLE),
+                     writable=bool(attr & DCAMPROP_ATTR_WRITABLE),
+                     array=bool(have_attr and (a.attribute2 & DCAMPROP_ATTR2_ARRAYBASE)))
+            if have_attr:
+                d["unit"] = DCAMPROP_UNIT_NAMES.get(a.iUnit, "")
+                d["type"] = DCAMPROP_TYPE_NAMES.get(attr & DCAMPROP_TYPE_MASK, "")
+                if attr & DCAMPROP_ATTR_HASRANGE:
+                    d["min"], d["max"] = a.valuemin, a.valuemax
+                if attr & DCAMPROP_ATTR_HASSTEP:
+                    d["step"] = a.valuestep
+                if attr & DCAMPROP_ATTR_HASDEFAULT:
+                    d["default"] = a.valuedefault
+            v = C.c_double()
+            if _lib.dcamprop_getvalue(self.hdcam, pid, C.byref(v)) >= 0:
+                d["value"] = v.value
+                if attr & DCAMPROP_ATTR_HASVALUETEXT:
+                    tbuf = C.create_string_buffer(64)
+                    vt = DCAMPROP_VALUETEXT(C.sizeof(DCAMPROP_VALUETEXT), pid, v.value,
+                                            C.cast(tbuf, C.c_char_p), len(tbuf))
+                    if _lib.dcamprop_getvaluetext(self.hdcam, C.byref(vt)) >= 0:
+                        d["text"] = tbuf.value.decode(errors="replace")
+            out.append(d)
+        return out
 
     def set_exposure(self, sec):
         return self.setprop(DCAM_IDPROP_EXPOSURETIME, sec)

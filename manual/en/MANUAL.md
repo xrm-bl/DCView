@@ -123,6 +123,58 @@ Set it up in “Analog integration” at the bottom of the Camera tab and start 
 With “Show saturated pixels (≥4095) in red” on, saturated pixels are overlaid in red,
 and the number of saturated pixels follows min / mean / max in the status box.
 
+With “Show pixels above the display limit in yellow” on, pixels larger than the upper limit of the histogram / LUT
+are overlaid in yellow (as in HiPic; e.g. with a display range of 100–1002 a pixel of value 1010 is yellow).
+Saturated pixels stay red. The overlay follows the upper limit at once. With “Auto” on, the top 0.5 % of the pixels
+are yellow. This affects the display only, not the saved data.
+
+### Background subtraction (“Display / ROI” tab)
+
+Subtracts a background image (e.g. a dark image) from the displayed image: image + offset − background;
+values below 0 become 0.
+
+1. Choose the background image file with “…” (TIFF or HiPic ITEX .img, 8 / 16 / 32-bit integers, one image).
+   Choosing a file switches the subtraction on.
+2. “Subtract the background image (below 0 becomes 0)” switches it on and off. While it is on, the line below
+   the image shows “Background subtracted”.
+
+- **Making a background image**: with the light off, record with the same settings as the measurement (exposure
+  time, gain, binning, subarray, software binning, rotation / flips) and store it with “Save current image”.
+  A single-frame background raises the noise by about 1.4 times, so a background made with the integration option
+  “Output the average (16-bit)” is recommended. An integration *sum* has values multiplied by the number of frames
+  and cannot be used as a background (a warning is shown).
+- **Size**: the background must have the same pixel size as the displayed image (after software binning and
+  rotation). If not, nothing is subtracted and a red note says so; the subtraction resumes when binning or
+  subarray are set back.
+- **Where it applies**: image, histogram, statistics, ROIs, profiles, cursor value and “Save current image” use the
+  subtracted values. **Sequences (TIFF / HIS / IMG sequence, RAM) are stored as raw data**; the background file
+  name and the on / off state are written to `_info.json`.
+- **Red saturation overlay**: judged on the raw data before the subtraction. The yellow overlay uses the
+  subtracted values.
+- **Offset**: a constant added during the subtraction (default 0). In dark areas only the negative side of the
+  noise is cut at 0, which shifts the mean upwards; for mean values or profiles of dark areas enter a value larger
+  than the noise (e.g. 100).
+- **Integration**: “background × number of frames” is subtracted once from the sum (the background once when the
+  average is output), so the clipping at 0 happens only once.
+- For an IMG background, which contains its exposure time, a warning is shown when the current exposure time
+  differs. TIFF files saved by DCView contain no conditions, so this cannot be checked for them.
+- File name, on / off and offset are stored in the settings and restored at the next start.
+
+### Camera parameters (menu “Camera”)
+
+“Camera” → “Camera parameters…” opens a window listing every property of the camera (as listed by DCAM-API).
+It can be opened during live view and recording.
+
+- Top: vendor, model, serial number, bus, versions of camera, driver and DCAM-API
+- Table: name, value, meaning (e.g. “ON”, “INTERNAL” for modes), unit, min, max, step, default, access (R / W), type, ID
+- “Filter” shows only the rows whose name contains the text. “Refresh” reads the current values again.
+- **Display only: values cannot be changed here.**
+- “Save…” stores the list as CSV (UTF-8, opens in Excel) or JSON; “Copy to clipboard” lets you paste it into a
+  spreadsheet. The file also contains the time, the DCView version and DCView's own settings (software binning,
+  rotation / flips, background subtraction, …).
+- With every sequence the same list (name, value, unit) is written to `camera_properties` in `_info.json`.
+- For properties with one value per channel or view (marked `[ ]` after the name) only the first value is listed.
+
 ## 7. ROIs and profiles
 
 - Press “Rectangle”, “Ellipse” or “Line” in the Display / ROI tab and drag on the image. Up to 10 ROIs (numbers 0–9).
@@ -200,6 +252,7 @@ and the number of saturated pixels follows min / mean / max in the status box.
 ### Save current image
 
 Saves the displayed image (latest live frame, RAM frame or integration result) as TIFF or HiPic ITEX (.img).
+With the background subtraction on, the subtracted image is saved as displayed (status `BacksubCorr=1` in .img files).
 
 ### Write buffer (main memory)
 
@@ -279,6 +332,7 @@ Items not on screen can be edited in this file (edit it while DCView is not runn
 | `writer_threads` | 4 | Parallel TIFF writers |
 | `soft_bin_h` / `soft_bin_v` | 1 / 1 | Software binning (H, V) |
 | `save_roi_only` | false | Save only the ROI area |
+| `bg_on` / `bg_file` / `bg_offset` | false / empty / 0 | Background subtraction on / off, background image file, offset |
 | `profile_auto_y` / `profile_y_range` | true / [0, 4095] | Profile intensity axis automatic, and its limits when fixed |
 | `remote_appinfo` | `DCView` | Answer of `Appinfo(type)`; `HiPic` for old HiPic-only clients |
 | `remote_scope` / `remote_allowed` | `local` / empty | Remote access scope and allowed IPs |

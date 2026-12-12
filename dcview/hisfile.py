@@ -73,7 +73,7 @@ def status_string(meta, width, height, xoff=0, yoff=0, bits=12, nbytes=2):
                          ("pntOrigCh", '"0,0"'), ("pntOrigFB", '"0,0"'),
                          ("pntBinning", f'"{binning},{binning}"'),
                          ("BytesPerPixel", str(nbytes)), ("IsLineData", "0"),
-                         ("BacksubCorr", "0"), ("ShadingCorr", "0"),
+                         ("BacksubCorr", "1" if meta.get("backsub") else "0"), ("ShadingCorr", "0"),
                          ("ZAxisLabel", "Intensity"), ("ZAxisUnit", "Count")]),
         ("DisplayLUT", [("EntrySize", "3"), ("LowerValue", "0"),
                         ("UpperValue", str(2 ** bits - 1)), ("BitRange", f'"{bits} bit"'),
@@ -312,6 +312,25 @@ def read_his(path, max_frames=None):
             if max_frames and len(frames) >= max_frames:
                 break
     return np.array(frames), np.array(stamps), comment0
+
+
+def read_img(path):
+    """Read a single ITEX .img file (8 / 16 / 32 bit).
+    Returns (image, comment text, x offset, y offset)."""
+    with open(path, "rb") as f:
+        hdr = f.read(64)
+        if len(hdr) < 64 or hdr[:2] != b"IM":
+            raise ValueError("not an ITEX image (no 'IM' header)")
+        comlen, w, h, xoff, yoff, ftype = struct.unpack("<HHHHHH", hdr[2:14])
+        base = {0: np.uint8, 1: np.uint8, 2: np.uint16, 3: np.uint32}.get(ftype)
+        if base is None:
+            raise ValueError(f"ITEX file type {ftype} is not supported")
+        comment = f.read(comlen).decode("utf-8", errors="replace")
+        dt = np.dtype(base).newbyteorder("<")
+        data = f.read(w * h * dt.itemsize)
+    if w == 0 or h == 0 or len(data) < w * h * dt.itemsize:
+        raise ValueError("the file is shorter than its header says")
+    return np.frombuffer(data, dtype=dt).reshape(h, w).astype(base), comment, xoff, yoff
 
 
 def write_img(path, img, meta=None, bits=12):

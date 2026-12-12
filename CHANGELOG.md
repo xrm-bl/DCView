@@ -1,5 +1,25 @@
 # Changelog / 変更履歴
 
+## 1.0.2 — 2026-12-12
+
+- Pixels above the upper display limit are shown in yellow, as in HiPic (check box, on by default); saturated pixels stay red
+  表示上限を超えた画素を黄色で表示（HiPic と同じ。チェックボックス、既定オン）。飽和画素は赤が優先
+- The red / yellow check boxes take effect at once, also on a stopped image
+  赤・黄色のチェックボックスは、止まっている画像にもすぐ反映
+- Background subtraction of the displayed image: background file (TIFF / IMG), below 0 becomes 0, optional offset; applied to
+  display, statistics, profiles and “Save current image”; sequences stay raw data (settings recorded in _info.json);
+  saturation is judged before the subtraction; for integrations the background is subtracted once from the sum
+  表示画像のバックグラウンド減算：背景ファイル（TIFF／IMG）、0 未満は 0、オフセット指定可。表示・統計・プロファイル・
+  「現在の画像を保存」に適用。連続記録は生データのまま（設定は _info.json に記録）。飽和は減算前に判定。積算は合計から 1 回だけ減算
+- Menu “Camera” → “Camera parameters…”: list of all DCAM properties (value, meaning, unit, range, access), filter,
+  save as CSV / JSON, copy to clipboard; the list is also written to _info.json (camera_properties) with every sequence
+  メニュー「カメラ」→「カメラパラメータ…」：DCAM の全プロパティの一覧（値、意味、単位、範囲、読み書き）、絞り込み、
+  CSV／JSON で保存、クリップボードにコピー。連続記録のたびに _info.json（camera_properties）にも記録
+- ITEX .img files can be read (background image)
+  ITEX .img ファイルの読み込み（背景画像用）
+- dcam.py / dummy.py: statement required by section 1.4 of the DCAM-SDK4 licence agreement added
+  dcam.py／dummy.py：DCAM-SDK4 使用許諾 1.4 項が求める文言を追加
+
 ## 1.0.1 — 2026-12-12
 
 - Rectangle and ellipse ROIs: handles at the middle of each side change only the height or only the width

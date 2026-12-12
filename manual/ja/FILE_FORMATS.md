@@ -82,6 +82,8 @@ image002.tif,1,15.408,1
 | soft_binning | ソフトビニング [横, 縦] |
 | rotation, flip_h, flip_v | 画像の向き（時計回りの回転角、左右反転、上下反転） |
 | roi_crop | ROI だけ保存したときの切り出し範囲 [x, y, 幅, 高さ]（ビニング・向きを適用した後の座標）。全体なら null |
+| background | バックグラウンド減算の設定：`file`（背景画像）、`subtract_on_display`（表示で減算していたか）、`offset`、`applied_to_saved_data`（保存データに適用したか。連続記録は常に false = 生データ） |
+| camera_properties | 記録開始時のカメラの全プロパティ。1 項目は `id`（16 進）、`name`、`value`、あれば `text`（値の意味）と `unit` |
 | format | `TIFF` / `HIS` |
 | first_file, last_file | 最初と最後のファイル名 |
 | frames_written | 書いた枚数 |

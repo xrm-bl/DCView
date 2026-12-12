@@ -82,6 +82,8 @@ image002.tif,1,15.408,1
 | soft_binning | Software binning [H, V] |
 | rotation, flip_h, flip_v | Orientation (clockwise rotation, horizontal flip, vertical flip) |
 | roi_crop | Crop area when saving only the ROI [x, y, width, height] (coordinates after binning / orientation); null for full images |
+| background | Background subtraction settings: `file` (background image), `subtract_on_display` (was it subtracted on screen), `offset`, `applied_to_saved_data` (always false for sequences = raw data) |
+| camera_properties | Every property of the camera at the start of the recording; each entry has `id` (hex), `name`, `value` and, if any, `text` (meaning of the value) and `unit` |
 | format | `TIFF` / `HIS` |
 | first_file, last_file | First and last file names |
 | frames_written | Frames written |

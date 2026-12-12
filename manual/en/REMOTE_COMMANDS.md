@@ -58,7 +58,7 @@ When reading responses, skip (or handle separately) lines starting with `4,`.
 | Command | Example response | Meaning |
 |---|---|---|
 | `Appinfo(type)` | `0,Appinfo,DCView` | Application name (configurable with setting `remote_appinfo`) |
-| `Appinfo(version)` | `0,Appinfo,DCView 1.0.1` | Version |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.0.2` | Version |
 | `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView folder |
 | `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | Accepted for compatibility (no action) |
 | `Status()` | `0,Status,idle` / `0,Status,busy,Live` | Overall state |

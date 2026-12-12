@@ -118,6 +118,9 @@ EN = {
     "上下反転": "Flip vertical",
     "表示": "Display",
     "飽和画素（≥{0}）を赤で表示": "Show saturated pixels (≥{0}) in red",
+    "表示上限を超えた画素を黄色で表示": "Show pixels above the display limit in yellow",
+    "ヒストグラム／LUT の上限より大きい画素。飽和画素は赤が優先":
+        "Pixels larger than the upper limit of the histogram / LUT. Saturated pixels stay red",
     "ROI（画像上をドラッグして描く・最大10個）": "ROI (drag on the image to draw, up to 10)",
     "矩形": "Rectangle",
     "楕円": "Ellipse",
@@ -400,3 +403,54 @@ EN = {
         "No camera found.\nCheck the connection, power and the DCAM-API installation.",
     "(型名不明)": "(unknown model)",
 }
+
+# background subtraction and camera parameter window (texts already above keep their wording)
+for _k, _v in {
+    "バックグラウンド減算（表示）": "Background subtraction (display)",
+    "背景画像を引いて表示（0 未満は 0）": "Subtract the background image (below 0 becomes 0)",
+    "表示・統計・プロファイル・「現在の画像を保存」に適用。連続記録（TIFF／HIS／IMG／RAM）は生データのまま保存":
+        "Applied to the display, statistics, profiles and “Save current image”. "
+        "Sequences (TIFF / HIS / IMG / RAM) are stored as raw data",
+    "背景画像（TIFF / IMG）": "Background image (TIFF / IMG)",
+    "背景画像のファイルを選ぶ（表示画像と同じ画素数の TIFF / IMG）":
+        "Choose the background image file (TIFF / IMG with the same pixel size as the displayed image)",
+    "オフセット": "Offset",
+    "減算のときに足す定数。暗い部分のノイズが 0 で切れて平均がずれるのを防ぐ":
+        "Constant added during the subtraction. Keeps noise in dark areas from being cut at 0, which would shift the mean",
+    "背景画像が選ばれていません": "No background image chosen",
+    "{0} × {1}、{2} ビット、最小 {3} / 平均 {4} / 最大 {5}": "{0} × {1}, {2} bit, min {3} / mean {4} / max {5}",
+    "大きさが違うため減算していません（表示画像は {0} × {1}）":
+        "Not subtracted: the size differs (the displayed image is {0} × {1})",
+    "背景の露光時間（{0} ms）が今の設定（{1} ms）と違います":
+        "The exposure time of the background ({0} ms) differs from the current setting ({1} ms)",
+    "背景の値が 1 フレームの上限より大きい（積算の合計では？ 平均で作った背景を使ってください）":
+        "The background has values above the limit of one frame (an integration sum? Use a background made as an average)",
+    "背景減算中": "Background subtracted",
+    "背景減算: 大きさ不一致": "Background: size differs",
+    "背景減算: 画像なし": "Background: no image",
+    "背景画像を読めません: {0}": "Cannot read the background image: {0}",
+    "背景画像を選ぶ": "Choose the background image",
+    "画像": "Images",
+    "背景画像: {0}": "Background image: {0}",
+    "1枚のグレースケール画像ではありません（{0}）": "Not a single grey-scale image ({0})",
+    "整数の画像（8／16／32ビット）だけ使えます（{0}）": "Only integer images (8 / 16 / 32 bit) can be used ({0})",
+    "負の値を含む画像は使えません": "Images with negative values cannot be used",
+    "カメラパラメータ…": "Camera parameters…",
+    "カメラパラメータ": "Camera parameters",
+    "絞り込み": "Filter",
+    "名前の一部（例: TRIGGER）": "Part of the name (e.g. TRIGGER)",
+    "名前": "Name", "値": "Value", "値の意味": "Meaning", "単位": "Unit", "最小": "Min",
+    "最大": "Max", "刻み": "Step", "既定値": "Default", "読み書き": "Access", "種類": "Type",
+    "表示だけで、ここからカメラの値は変えられません。「更新」で今の値を読み直します。":
+        "Display only: values cannot be changed here. “Refresh” reads the current values again.",
+    "更新": "Refresh", "保存…": "Save…", "クリップボードにコピー": "Copy to clipboard", "閉じる": "Close",
+    "読み出せません: {0}": "Cannot read: {0}",
+    "{0} に読み出し": "Read at {0}",
+    "{0} / {1} 件": "{0} / {1} items",
+    "カメラパラメータを保存": "Save camera parameters",
+    "保存できません: {0}": "Cannot save: {0}",
+    "保存しました: {0}": "Saved: {0}",
+    "クリップボードにコピーしました（表計算ソフトに貼り付けできます）":
+        "Copied to the clipboard (can be pasted into a spreadsheet)",
+}.items():
+    EN.setdefault(_k, _v)

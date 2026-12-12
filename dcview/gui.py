@@ -13,7 +13,7 @@ from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 from .acquisition import AcquisitionThread
 from .hisfile import write_img, write_options
 from .processing import BIN_FACTORS_H, BIN_FACTORS_V, FrameProcessor
-from . import errorlog, theme
+from . import background, camparams, errorlog, theme
 from .recorder import (NAME_PATTERN_HELP, HisSequenceWriter, IntegratorSink, RamSequence,
                        TiffSequenceWriter, ImgSequenceWriter, available_memory_bytes, buffer_budget_bytes, make_filename, with_ext, IMAGE_EXTS)
 from .remote import RemoteCommands, RemoteServer
@@ -73,6 +73,9 @@ DEFAULTS = {
     "zone_colors": dict(theme.DEFAULT),   # pale background per window zone (see theme.py)
     "write_buffer_percent": 80,     # main-memory buffer for streaming: % of free memory at start
     "write_buffer_prefill": True,   # prepare buffer memory a few seconds ahead of need, in the background
+    "bg_on": False,                 # background subtraction of the displayed image
+    "bg_file": "",                  # background image (TIFF / IMG)
+    "bg_offset": 0,                 # constant added during the subtraction
 }
 
 TRIGGERS = [(tr("内部"), "internal"), (tr("外部（エッジ）"), "external_edge"),
@@ -204,6 +207,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.writer = None
         self.raw_img = None
         self.disp_img = None
+        self._src_img = None         # displayed image before the background subtraction
+        self._src_sat = None
+        self._src_count = 1
+        self.bg = None               # background.Background or None
+        self._bg_state = None
         self._levels_set = False
         self._rec_lost = 0
         self._last_seq_count = 0
@@ -220,6 +228,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.resize(1500, 950)
         self._build_ui()
         self._apply_camera_settings(initial=True)
+        self._bg_restore()
 
         self.remote = None
         self.remote_cmds = RemoteCommands(self)
@@ -278,6 +287,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_info_roi.setFont(mono)
         info.addWidget(self.lbl_info_cursor)
         info.addWidget(self.lbl_info_roi, stretch=1)
+        self.lbl_bg = QtWidgets.QLabel("")       # shown while the background subtraction is on
+        self.lbl_bg.setVisible(False)
+        info.addWidget(self.lbl_bg)
         info.addSpacing(12)
         info.addWidget(QtWidgets.QLabel(tr("倍率")))
         self.zoom_box = QtWidgets.QComboBox()
@@ -320,6 +332,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sat_item.setAutoDownsample(True)
         self._sat_lut = np.array([[0, 0, 0, 0], [255, 0, 0, 255]], dtype=np.uint8)
         self.vb.addItem(self.sat_item)
+        # pixels above the upper display limit (yellow, as in HiPic); red is drawn on top of it
+        self.over_item = pg.ImageItem()
+        self.over_item.setZValue(9)
+        self.over_item.setAutoDownsample(True)
+        self._over_lut = np.array([[0, 0, 0, 0], [255, 255, 0, 255]], dtype=np.uint8)
+        self.vb.addItem(self.over_item)
 
         self.roiman = RoiManager(self.vb)
         self.roiman.changed.connect(self._roi_changed)
@@ -461,6 +479,10 @@ class MainWindow(QtWidgets.QMainWindow):
         a = QtGui.QAction(tr("ゾーンの色…"), self)
         a.triggered.connect(self._zone_color_dialog)
         vm.addAction(a)
+        cm = self.menuBar().addMenu(tr("カメラ"))
+        a = QtGui.QAction(tr("カメラパラメータ…"), self)
+        a.triggered.connect(self._show_cam_params)
+        cm.addAction(a)
         hm = self.menuBar().addMenu(tr("ヘルプ"))
         a = QtGui.QAction(tr("DCView について"), self)
         a.triggered.connect(self._about)
@@ -605,6 +627,8 @@ class MainWindow(QtWidgets.QMainWindow):
             sb.blockSignals(True)
             sb.setValue(int(round(v)))
             sb.blockSignals(False)
+        if not getattr(self, "_in_show", False):     # _show() draws the overlays itself
+            self._draw_overlays()
 
     def _lut_spin_changed(self, *_):
         self._set_levels(self.lut_lo.value(), self.lut_hi.value(), manual=True)
@@ -759,7 +783,49 @@ class MainWindow(QtWidgets.QMainWindow):
         gv = QtWidgets.QVBoxLayout(g)
         self.show_sat = QtWidgets.QCheckBox(tr('飽和画素（≥{0}）を赤で表示').format(self.sat_level))
         self.show_sat.setChecked(True)
+        self.show_sat.toggled.connect(lambda *_: self._draw_overlays())
         gv.addWidget(self.show_sat)
+        self.show_over = QtWidgets.QCheckBox(tr("表示上限を超えた画素を黄色で表示"))
+        self.show_over.setToolTip(tr("ヒストグラム／LUT の上限より大きい画素。飽和画素は赤が優先"))
+        self.show_over.setChecked(True)
+        self.show_over.toggled.connect(lambda *_: self._draw_overlays())
+        gv.addWidget(self.show_over)
+        v.addWidget(g)
+
+        g = QtWidgets.QGroupBox(tr("バックグラウンド減算（表示）"))
+        gv = QtWidgets.QVBoxLayout(g)
+        self.bg_on = QtWidgets.QCheckBox(tr("背景画像を引いて表示（0 未満は 0）"))
+        self.bg_on.setToolTip(tr("表示・統計・プロファイル・「現在の画像を保存」に適用。"
+                                 "連続記録（TIFF／HIS／IMG／RAM）は生データのまま保存"))
+        self.bg_on.setChecked(bool(self.s["bg_on"]))
+        self.bg_on.toggled.connect(lambda *_: self._bg_changed())
+        gv.addWidget(self.bg_on)
+        h = QtWidgets.QHBoxLayout()
+        self.bg_file = QtWidgets.QLineEdit()
+        self.bg_file.setReadOnly(True)
+        self.bg_file.setPlaceholderText(tr("背景画像（TIFF / IMG）"))
+        h.addWidget(self.bg_file, stretch=1)
+        b = QtWidgets.QPushButton("…")
+        b.setFixedWidth(32)
+        b.setToolTip(tr("背景画像のファイルを選ぶ（表示画像と同じ画素数の TIFF / IMG）"))
+        b.clicked.connect(self._bg_browse)
+        h.addWidget(b)
+        gv.addLayout(h)
+        h = QtWidgets.QHBoxLayout()
+        h.addWidget(QtWidgets.QLabel(tr("オフセット")))
+        self.bg_offset = QtWidgets.QSpinBox()
+        self.bg_offset.setRange(0, 65535)
+        self.bg_offset.setKeyboardTracking(False)
+        self.bg_offset.setFixedWidth(90)
+        self.bg_offset.setValue(int(self.s["bg_offset"]))
+        self.bg_offset.setToolTip(tr("減算のときに足す定数。暗い部分のノイズが 0 で切れて平均がずれるのを防ぐ"))
+        self.bg_offset.valueChanged.connect(lambda *_: self._bg_changed())
+        h.addWidget(self.bg_offset)
+        h.addStretch(1)
+        gv.addLayout(h)
+        self.bg_status = QtWidgets.QLabel("")
+        self.bg_status.setWordWrap(True)
+        gv.addWidget(self.bg_status)
         v.addWidget(g)
 
         g = QtWidgets.QGroupBox(tr("ROI（画像上をドラッグして描く・最大10個）"))
@@ -979,6 +1045,8 @@ class MainWindow(QtWidgets.QMainWindow):
             remote_data_port=self.data_port.value(),
             remote_scope=self.remote_scope.currentData(),
             remote_allowed=self.remote_allowed.text(),
+            bg_on=self.bg_on.isChecked(), bg_file=self.bg.path if self.bg is not None else "",
+            bg_offset=self.bg_offset.value(),
             last_camera_serial=self.cam.serial,
             language=self.s.get("language", "ja"),
             zone_colors=self.s.get("zone_colors", dict(theme.DEFAULT)),
@@ -1204,9 +1272,16 @@ class MainWindow(QtWidgets.QMainWindow):
             if self.acq is not None:
                 self.acq.frame_shown()
 
-    def _show(self, img, keep_levels=False, sat_mask=None):
+    def _show(self, img, keep_levels=False, sat_mask=None, bg_count=1):
         """Draw a frame. Kept light: heavy statistics run in _poll() a few times a second.
-        sat_mask: saturation mask for images that are not single frames (integration)."""
+        sat_mask: saturation mask for images that are not single frames (integration).
+        bg_count: number of frames summed in img (the background is subtracted that often)."""
+        self._src_img, self._src_sat, self._src_count = img, sat_mask, bg_count
+        sub = self._bg_subtract(img, bg_count)
+        if sub is not None:
+            if sat_mask is None and bg_count == 1:
+                sat_mask = img >= self.sat_level     # saturation is judged before the subtraction
+            img = sub
         first = (self.disp_img is None or self.disp_img.shape != img.shape
                  or self.disp_img.dtype != img.dtype)
         self.disp_img = img
@@ -1216,7 +1291,11 @@ class MainWindow(QtWidgets.QMainWindow):
             lo, hi = np.percentile(img[::8, ::8], (0.5, 99.5))
             levels = (float(lo), float(max(hi, lo + 1)))
             self._levels_set = True
-            self._set_levels_quiet(levels)
+            self._in_show = True
+            try:
+                self._set_levels_quiet(levels)
+            finally:
+                self._in_show = False
         else:
             levels = tuple(self.img_item.levels) if self.img_item.levels is not None else (0, self.sat_level)
         self.img_item.setImage(img, autoLevels=False, levels=levels)
@@ -1225,22 +1304,171 @@ class MainWindow(QtWidgets.QMainWindow):
             self.hist.setHistogramRange(0, self._value_top(img) + 1)
             self.lbl_shape.setText(f"{img.shape[1]} × {img.shape[0]}")
             self._update_histogram()
-        # saturation overlay: a 1-byte mask drawn through a 2-entry LUT, only when needed
-        if self.show_sat.isChecked():
-            m = sat_mask if sat_mask is not None else img >= self.sat_level
-            if m.any():
-                self.sat_item.setImage(m.view(np.uint8), autoLevels=False, levels=(0, 1),
-                                       lut=self._sat_lut)
-                self.sat_item.setVisible(True)
-            else:
-                self.sat_item.setVisible(False)
-        else:
-            self.sat_item.setVisible(False)
+        self._draw_overlays()
         self._update_cursor()
         now = time.perf_counter()
         if first or now - getattr(self, "_last_prof", 0) > 0.1:     # profile ≤ 10 Hz
             self._last_prof = now
             self._update_profile()
+
+    # ------------------------------------------------------------ background subtraction
+    def _bg_subtract(self, img, count=1):
+        """Background-subtracted copy of img; None when the subtraction is off or cannot be used."""
+        out = None
+        if not self.bg_on.isChecked():
+            state = "off"
+        elif self.bg is None:
+            state = "nofile"
+        elif self.bg.shape != img.shape:
+            state = "mismatch"
+        else:
+            out = self.bg.subtract(img, self.bg_offset.value(), count)
+            state = "on"
+        if state != self._bg_state:
+            self._bg_state = state
+            self._bg_update_status()
+        return out
+
+    def _bg_update_status(self):
+        """Texts of the display tab and of the mark below the image."""
+        bg, state = self.bg, self._bg_state
+        warn = []
+        if bg is None:
+            text = tr("背景画像が選ばれていません")
+        else:
+            h, w = bg.shape
+            text = tr("{0} × {1}、{2} ビット、最小 {3} / 平均 {4} / 最大 {5}").format(
+                w, h, bg.img.dtype.itemsize * 8, bg.min, f"{bg.mean:.1f}", bg.max)
+            if state == "mismatch" and self._src_img is not None:
+                ih, iw = self._src_img.shape
+                warn.append(tr("大きさが違うため減算していません（表示画像は {0} × {1}）").format(iw, ih))
+            if bg.exposure_s is not None:
+                try:
+                    exp = self.cam.get_exposure()
+                except Exception:  # noqa: BLE001
+                    exp = None
+                if exp and abs(bg.exposure_s - exp) > 0.01 * exp:
+                    warn.append(tr("背景の露光時間（{0} ms）が今の設定（{1} ms）と違います").format(
+                        f"{bg.exposure_s * 1000:g}", f"{exp * 1000:g}"))
+            if bg.max > self._value_top(None) * self.sbin_h.currentData() * self.sbin_v.currentData():
+                warn.append(tr("背景の値が 1 フレームの上限より大きい（積算の合計では？ 平均で作った背景を使ってください）"))
+        if warn:
+            text += "<br><span style='color:#C00000'>" + "<br>".join(warn) + "</span>"
+        self.bg_status.setText(text)
+        mark = {"on": tr("背景減算中"), "mismatch": tr("背景減算: 大きさ不一致"),
+                "nofile": tr("背景減算: 画像なし")}.get(state, "")
+        self.lbl_bg.setText(mark)
+        self.lbl_bg.setStyleSheet(
+            "QLabel { color: white; font-weight: bold; padding: 1px 6px; border-radius: 3px; "
+            f"background-color: {theme.ACCENT if state == 'on' else '#C00000'}; }}")
+        self.lbl_bg.setVisible(bool(mark))
+
+    def _bg_changed(self):
+        """Switch, offset or file changed: draw the current image again."""
+        self._bg_state = None
+        if self._src_img is not None:
+            self._show(self._src_img, sat_mask=self._src_sat, bg_count=self._src_count)
+        else:
+            self._bg_state = ("off" if not self.bg_on.isChecked() else
+                              "nofile" if self.bg is None else "ready")
+            self._bg_update_status()
+
+    def _bg_load(self, path):
+        """Returns error text or None."""
+        try:
+            self.bg = background.load(path)
+        except (OSError, ValueError) as e:
+            return tr("背景画像を読めません: {0}").format(e)
+        self.bg_file.setText(path)
+        self.bg_file.setToolTip(path)
+        return None
+
+    def _bg_browse(self):
+        start = os.path.dirname(self.bg.path) if self.bg is not None else self.folder.text()
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, tr("背景画像を選ぶ"), start, tr("画像") + " (*.tif *.tiff *.img);;All files (*)")
+        if not path:
+            return
+        err = self._bg_load(path)
+        if err:
+            self._msg(err, error=True)
+            return
+        if self.bg_on.isChecked():
+            self._bg_changed()
+        else:
+            self.bg_on.setChecked(True)          # choosing a file switches the subtraction on
+        self._msg(tr("背景画像: {0}").format(path))
+
+    def _bg_restore(self):
+        """Background file of the last session (start-up)."""
+        path = self.s.get("bg_file") or ""
+        if path:
+            err = self._bg_load(path)
+            if err:
+                self._msg(err, error=True)
+        self._bg_changed()
+
+    def background_info(self):
+        """For _info.json / the camera parameter file."""
+        return dict(file=self.bg.path if self.bg is not None else None,
+                    subtract_on_display=self.bg_on.isChecked(), offset=self.bg_offset.value())
+
+    # ------------------------------------------------------------ camera parameters
+    def _cam_param_data(self):
+        m = self._meta(props=False)
+        for k in ("camera", "serial", "orientation_note"):
+            m.pop(k, None)
+        bgi = m.pop("background", {})
+        m.update(background_file=bgi.get("file"), background_subtract=bgi.get("subtract_on_display"),
+                 background_offset=bgi.get("offset"))
+        return camparams.collect(self.cam, m)
+
+    def _show_cam_params(self):
+        dlg = getattr(self, "_cam_dlg", None)
+        if dlg is None:
+            dlg = self._cam_dlg = camparams.CameraParamsDialog(self._cam_param_data,
+                                                              self.folder.text(), self)
+        else:
+            dlg.refresh()
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+
+    def _draw_overlays(self):
+        """Coloured overlays on the displayed image, each a 1-byte mask drawn through a
+        2-entry LUT and only when needed: yellow = above the upper display limit (as in
+        HiPic), red on top of it = saturated."""
+        img = getattr(self, "disp_img", None)
+        if img is None or not hasattr(self, "show_over"):
+            return
+        m = self._above_display_limit(img) if self.show_over.isChecked() else None
+        self._set_overlay(self.over_item, m, self._over_lut)
+        m = None
+        if self.show_sat.isChecked():
+            m = getattr(self, "_disp_sat", None)
+            if m is None:
+                m = img >= self.sat_level
+        self._set_overlay(self.sat_item, m, self._sat_lut)
+
+    @staticmethod
+    def _set_overlay(item, mask, lut):
+        if mask is not None and mask.any():
+            item.setImage(mask.view(np.uint8), autoLevels=False, levels=(0, 1), lut=lut)
+            item.setVisible(True)
+        else:
+            item.setVisible(False)
+
+    def _above_display_limit(self, img):
+        """Mask of the pixels larger than the upper display level (None: there are none)."""
+        hi = max(self.hist.getLevels())
+        if not np.issubdtype(img.dtype, np.integer):
+            return img > hi
+        info = np.iinfo(img.dtype)
+        if hi >= info.max:
+            return None
+        if hi < info.min:
+            return np.ones(img.shape, dtype=bool)
+        return img > img.dtype.type(int(np.floor(hi)))     # integer comparison: no float copy
 
     # ------------------------------------------------------------ zoom / scroll
     def _screen_scale(self):
@@ -1752,7 +1980,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return proc.with_crop(self._roi_crop(proc.out_shape(raw_shape)))
         return proc
 
-    def _meta(self, proc=None):
+    def _meta(self, proc=None, props=True):
+        """Conditions of an image / recording. props: add the camera's full property list."""
         hh, ww = self.cam.image_shape()
         proc = proc or self._processor()
         oh, ow = proc.out_shape((hh, ww))
@@ -1765,6 +1994,13 @@ class MainWindow(QtWidgets.QMainWindow):
                     orientation_note="saved as displayed: software binning (sum), rotated "
                                      "clockwise, flipped, then cropped to the ROI if roi_crop is set")
         m.update(proc.meta())
+        # sequences are stored as raw data; only "Save current image" stores the subtracted image
+        m["background"] = dict(self.background_info(), applied_to_saved_data=False)
+        if props:
+            try:
+                m["camera_properties"] = camparams.compact(self.cam.list_properties())
+            except Exception:  # noqa: BLE001  (never stop a recording because of this list)
+                pass
         return m
 
     def _record(self, n, interactive=True):
@@ -2047,7 +2283,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._viewing_ram = False
         self._viewing_ai = True
         self._levels_set = False
-        self._show(img, sat_mask=sink.sat_result())
+        # background: once for an average, once per frame for a sum (clipped at 0 on the sum)
+        self._show(img, sat_mask=sink.sat_result(), bg_count=1 if sink.mean else sink.total_count)
         self.btn_ai.setText(tr("積算"))
         n = sink.total_count
         kind = tr("平均") if sink.mean else (tr("32ビット") if sink.bits32 else tr("16ビット"))
@@ -2092,6 +2329,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if img is None:
             return "no image"
         meta = self._meta()
+        if self._bg_state == "on":          # the displayed image is background subtracted
+            meta["backsub"] = True
+            meta["background"]["applied_to_saved_data"] = True
         if self.roi_only.isChecked():
             try:
                 x, y, w, h = self._roi_crop(img.shape)

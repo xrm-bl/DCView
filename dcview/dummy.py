@@ -1,3 +1,6 @@
+# For end use and not for commercial purposes.
+# (Statement required by section 1.4 of the Hamamatsu DCAM-SDK4 licence agreement; this file
+#  lists some DCAM-API property IDs and names in list_properties().)
 """
 Simulated camera with the same interface as dcam.DcamCamera.
 Lets the GUI and recorder be tested without hardware (python main.py --dummy).
@@ -92,6 +95,43 @@ class DummyCamera:
 
     def get_temperature(self):
         return 25.0
+
+    def info_strings(self):
+        return [("Vendor", "DCView"), ("Model", self.model), ("Camera ID", self.serial),
+                ("Bus", "simulation"), ("DCAM-API version", "(none: simulated camera)")]
+
+    def list_properties(self):
+        """A few typical properties in the form of dcam.DcamCamera.list_properties()."""
+        x, y, w, h = self.get_subarray()
+        W, H = self._sensor_size
+        ih, iw = self.image_shape()
+        trig = {"internal": (1, "INTERNAL"), "software": (3, "SOFTWARE")}.get(self.trigger, (2, "EXTERNAL"))
+
+        def p(pid, name, value, text="", unit="", typ="long", lo=None, hi=None, step=None,
+              default=None, writable=True):
+            return dict(id=pid, name=name, value=float(value), text=text, unit=unit, type=typ,
+                        min=lo, max=hi, step=step, default=default, readable=True,
+                        writable=writable, array=False)
+        return [
+            p(0x00100110, "TRIGGER SOURCE", trig[0], trig[1], typ="mode", lo=1, hi=3, default=1),
+            p(0x001F0110, "EXPOSURE TIME", self.exposure, unit="s", typ="real", lo=26e-6, hi=10.0,
+              default=0.01),
+            p(0x00200310, "SENSOR TEMPERATURE", self.get_temperature(), unit="°C", typ="real",
+              writable=False),
+            p(0x00300120, "CONTRAST GAIN", self.get_gain(), lo=0, hi=240, step=1, default=0),
+            p(0x00401110, "BINNING", self.binning, f"{self.binning}x{self.binning}", typ="mode",
+              lo=1, hi=2, default=1),
+            p(0x00402110, "SUBARRAY HPOS", x, lo=0, hi=W - 2, step=2, default=0),
+            p(0x00402120, "SUBARRAY HSIZE", w, lo=2, hi=W, step=2, default=W),
+            p(0x00402130, "SUBARRAY VPOS", y, lo=0, hi=H - 2, step=2, default=0),
+            p(0x00402140, "SUBARRAY VSIZE", h, lo=2, hi=H, step=2, default=H),
+            p(0x00402150, "SUBARRAY MODE", 2 if self.subarray else 1, "ON" if self.subarray else "OFF",
+              typ="mode", lo=1, hi=2, default=1),
+            p(0x00403810, "INTERNAL FRAME RATE", self._fps(), unit="1/s", typ="real", writable=False),
+            p(0x00420130, "BIT PER CHANNEL", self.bits_per_channel(), lo=12, hi=12, writable=False),
+            p(0x00420210, "IMAGE WIDTH", iw, writable=False),
+            p(0x00420220, "IMAGE HEIGHT", ih, writable=False),
+        ]
 
     def get_framerate(self):
         return self._fps()

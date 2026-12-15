@@ -58,12 +58,27 @@ When reading responses, skip (or handle separately) lines starting with `4,`.
 | Command | Example response | Meaning |
 |---|---|---|
 | `Appinfo(type)` | `0,Appinfo,DCView` | Application name (configurable with setting `remote_appinfo`) |
-| `Appinfo(version)` | `0,Appinfo,DCView 1.0.2` | Version |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.0.3` | Version |
 | `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView folder |
 | `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | Accepted for compatibility (no action) |
 | `Status()` | `0,Status,idle` / `0,Status,busy,Live` | Overall state |
 | `Stop()` | `0,Stop` | Stops a recording |
-| `AsyncCommandStatus()` | `0,AsyncCommandStatus,1,0,1,SeqStart` | Whether a recording is running |
+| `AsyncCommandStatus()` | `0,AsyncCommandStatus,1,0,1,SeqStart` | Progress of an asynchronous command (`AcqStart`, `SeqStart`, `SeqSave`); see below |
+
+The response of `AsyncCommandStatus()` is `iPending,iPreparing,iActive,sCommand` (as in HiPic).
+
+| State | Response |
+|---|---|
+| Nothing is running | `0,0,0,` |
+| The start was acknowledged, but the camera capture has not started yet | `1,1,0,SeqStart` |
+| The camera runs (with an external trigger: waiting for triggers or acquiring) | `1,0,1,SeqStart` |
+
+- With an external trigger, send triggers only after `iPreparing` has become 0 following the response of `SeqStart()`.
+  Earlier triggers are missed.
+- `sCommand` is `SeqStart` during a sequence, `AcqStart` during an integration or live, `SeqSave` while a RAM sequence is saved.
+- If live continues after a sequence (setting), the response is `1,0,1,AcqStart` after the sequence has ended.
+  Use `SeqStatus()` to wait for the end of a sequence.
+- `SeqStatus()`, `AcqStatus()` and `Status()` report `busy` during the preparation too (HiPic reports `idle` there).
 
 ### 4.2 Acquisition
 
@@ -99,7 +114,28 @@ The location (`Live`, `Acquire`, `AI`, `Setup`, …) is accepted for compatibili
 | `ClearOnStart` | `1` / `0` | Clear on start of integration (0 = add to previous) |
 | `CameraName` / `CameraInfo` | (Get only) | Model / model and serial number |
 
-`CamParamsList()` returns the list.
+| `Dcam2SetupProp_name` | (Get only) | Reads a DCAM property by its name; see below |
+
+`CamParamsList()` returns the list (the parameters above, followed by the DCAM properties of the camera as `Dcam2SetupProp_…`).
+
+**Reading DCAM properties** (written as in HiPic)
+
+Every property in the list of the menu “Camera” → “Camera parameters…” can be read by its name.
+
+```
+CamParamGet(Setup,Dcam2SetupProp_InternalFrameInterval)  → 0,CamParamGet,0.0333
+CamParamGet(Setup,Dcam2SetupProp_TriggerSource)          → 0,CamParamGet,INTERNAL
+CamParamGet(Setup,Dcam2SetupProp_TimingReadoutTime)      → 0,CamParamGet,0.0332
+```
+
+- The name is the one in the “Name” column of that list. Upper / lower case, blanks and underscores are ignored
+  (`INTERNAL FRAME INTERVAL` may be written `InternalFrameInterval` or `internal_frame_interval`).
+- Properties whose values have names (modes) return that name, the others the number. Units are those of the “Unit” column (times in seconds).
+- `DCam3SetupProp_…` and `DCam3AcqProp_…` work in the same way.
+- A property the camera does not have gives code 2. The available names depend on the camera model.
+- Read only: with `CamParamSet` the response is code 7.
+- Reading is possible while recording.
+
 Changing trigger, binning or subarray stops and restarts live automatically. Not possible while recording (code 3).
 
 ### 4.4 Recording (sequence)
@@ -167,6 +203,7 @@ CamParamSet(Setup,TriggerPolarity,pos.)
 SeqParamSet(FirstImgToStore,D:\data\scan001.his)
 SeqParamSet(NoOfLoops,1800)
 SeqStart()
+poll AsyncCommandStatus() until 1,0,1,SeqStart   (the camera now waits for triggers)
   … send triggers …
 poll SeqStatus() until idle
 CamParamSet(Setup,TimingMode,Internal timing)

@@ -59,12 +59,27 @@ DCView は HiPic の RemoteEx と同じ方式の TCP コマンドで外部から
 | コマンド | 応答の例 | 内容 |
 |---|---|---|
 | `Appinfo(type)` | `0,Appinfo,DCView` | アプリ名（設定 `remote_appinfo` で変更可） |
-| `Appinfo(version)` | `0,Appinfo,DCView 1.0.2` | バージョン |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.0.3` | バージョン |
 | `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView のフォルダ |
 | `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | 互換のため受け付けます（何もしません） |
 | `Status()` | `0,Status,idle` / `0,Status,busy,Live` | 全体の状態 |
 | `Stop()` | `0,Stop` | 連続撮影を止めます |
-| `AsyncCommandStatus()` | `0,AsyncCommandStatus,1,0,1,SeqStart` | 撮影中かどうか |
+| `AsyncCommandStatus()` | `0,AsyncCommandStatus,1,0,1,SeqStart` | 非同期コマンド（`AcqStart`、`SeqStart`、`SeqSave`）の進み具合。下の説明を参照 |
+
+`AsyncCommandStatus()` の応答は `iPending,iPreparing,iActive,sCommand` です（HiPic と同じ）。
+
+| 状態 | 応答 |
+|---|---|
+| 何も動いていない | `0,0,0,` |
+| 開始の応答は返したが、カメラの撮影開始がまだ終わっていない | `1,1,0,SeqStart` |
+| カメラが動いている（外部トリガーなら、トリガー待ちか取り込み中） | `1,0,1,SeqStart` |
+
+- 外部トリガーを使うときは、`SeqStart()` の応答のあと `iPreparing` が 0 になってからトリガーを出してください。
+  それより前のトリガーは取りこぼします。
+- `sCommand` は、連続撮影中は `SeqStart`、積算中とライブ中は `AcqStart`、RAM の保存中は `SeqSave` です。
+- 連続撮影のあともライブを続ける設定のときは、撮影が終わっても `1,0,1,AcqStart` になります。
+  撮影の終わりは `SeqStatus()` で確認してください。
+- `SeqStatus()`、`AcqStatus()`、`Status()` は準備中も `busy` を返します（HiPic は準備中 `idle`）。
 
 ### 4.2 取得
 
@@ -100,7 +115,27 @@ DCView は HiPic の RemoteEx と同じ方式の TCP コマンドで外部から
 | `ClearOnStart` | `1` / `0` | 積算開始時にクリア（0 で前回に足し込み） |
 | `CameraName` / `CameraInfo` | （Get のみ） | 型名／型名とシリアル番号 |
 
-`CamParamsList()` で一覧を返します。
+| `Dcam2SetupProp_名前` | （Get のみ） | DCAM のプロパティを名前で読みます。下の説明を参照 |
+
+`CamParamsList()` で一覧を返します（上の表の項目に続けて、カメラが持つ DCAM プロパティが `Dcam2SetupProp_…` の形で並びます）。
+
+**DCAM プロパティの読み出し**（HiPic と同じ書き方）
+
+メニュー「カメラ」→「カメラパラメータ…」の一覧にあるプロパティは、どれも名前で読めます。
+
+```
+CamParamGet(Setup,Dcam2SetupProp_InternalFrameInterval)  → 0,CamParamGet,0.0333
+CamParamGet(Setup,Dcam2SetupProp_TriggerSource)          → 0,CamParamGet,INTERNAL
+CamParamGet(Setup,Dcam2SetupProp_TimingReadoutTime)      → 0,CamParamGet,0.0332
+```
+
+- 名前は一覧の「名前」欄のとおりです。大文字と小文字、空白、下線は区別しません（`INTERNAL FRAME INTERVAL` は `InternalFrameInterval` でも `internal_frame_interval` でも可）。
+- 値に名前があるプロパティ（モードなど）はその名前を、それ以外は数値を返します。単位は一覧の「単位」欄のとおりです（時間は秒）。
+- `DCam3SetupProp_…`、`DCam3AcqProp_…` と書いても同じです。
+- カメラにないプロパティはコード 2 になります。使える名前はカメラの機種で変わります。
+- 読み出し専用です。`CamParamSet` で指定するとコード 7 になります。
+- 撮影中も読めます。
+
 トリガー・ビニング・サブアレイを変えると、ライブ中なら自動で止めて再開します。撮影中は変更できません（コード 3）。
 
 ### 4.4 連続撮影（シーケンス）
@@ -168,6 +203,7 @@ CamParamSet(Setup,TriggerPolarity,pos.)
 SeqParamSet(FirstImgToStore,D:\data\scan001.his)
 SeqParamSet(NoOfLoops,1800)
 SeqStart()
+AsyncCommandStatus()  を 1,0,1,SeqStart になるまで確認（カメラがトリガー待ちになった）
   … トリガーを入れる …
 SeqStatus()  を idle になるまで確認
 CamParamSet(Setup,TimingMode,Internal timing)

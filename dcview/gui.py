@@ -24,6 +24,30 @@ pg.setConfigOptions(imageAxisOrder="row-major")
 
 from .i18n import SETTINGS_FILE  # noqa: E402  (next to DCView.exe when frozen)
 
+
+class DecimatedImageItem(pg.ImageItem):
+    """ImageItem that, when the image is shown smaller than 100 %, draws every k-th pixel
+    instead of pyqtgraph's block mean (which costs about 10 ms per 1920x1200 frame and yields
+    a float image). Display only: self.image stays the full image for the histogram, cursor
+    read-out etc."""
+
+    def render(self):
+        full = self.image
+        if not self.autoDownsample or full is None or full.ndim != 2 or full.size == 0:
+            return super().render()
+        xds, yds = self._computeDownsampleFactors()
+        if xds is None:
+            self._unrenderable = True
+            return
+        self.image = full if (xds, yds) == (1, 1) else np.ascontiguousarray(full[::yds, ::xds])
+        self.autoDownsample = False
+        try:
+            super().render()
+        finally:
+            self.image = full
+            self.autoDownsample = True
+        self._lastDownsample = (xds, yds)
+
 DEFAULTS = {
     "exposure_ms": 10.0,
     "binning": 1,
@@ -253,7 +277,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.vb.invertY(True)
         self.vb.setAspectLocked(True)
         self.vb.drawn.connect(self._roi_drawn)
-        self.img_item = pg.ImageItem()
+        self.img_item = DecimatedImageItem()
         self.img_item.setAutoDownsample(True)      # draw at screen resolution, not 1920x1200
         self.vb.addItem(self.img_item)
         self.gview = pg.GraphicsView()
@@ -327,17 +351,21 @@ class MainWindow(QtWidgets.QMainWindow):
         self.vb.sigRangeChanged.connect(lambda *_: self._update_scrollbars())
         split.addWidget(imgw)
 
+        # The masks are reduced here (_set_overlay: a screen pixel is coloured if ANY of its image
+        # pixels is marked), not by pyqtgraph's auto-downsampling: that one averages, so single
+        # saturated pixels and thin lines vanished whenever the image was shown smaller than 100 %.
         self.sat_item = pg.ImageItem()
         self.sat_item.setZValue(10)
-        self.sat_item.setAutoDownsample(True)
         self._sat_lut = np.array([[0, 0, 0, 0], [255, 0, 0, 255]], dtype=np.uint8)
         self.vb.addItem(self.sat_item)
         # pixels above the upper display limit (yellow, as in HiPic); red is drawn on top of it
         self.over_item = pg.ImageItem()
         self.over_item.setZValue(9)
-        self.over_item.setAutoDownsample(True)
         self._over_lut = np.array([[0, 0, 0, 0], [255, 255, 0, 255]], dtype=np.uint8)
         self.vb.addItem(self.over_item)
+        self._overlay_f = 1
+        self.vb.sigRangeChanged.connect(lambda *_: self._overlay_zoom_changed())
+        self.vb.sigResized.connect(lambda *_: self._overlay_zoom_changed())
 
         self.roiman = RoiManager(self.vb)
         self.roiman.changed.connect(self._roi_changed)
@@ -1441,22 +1469,56 @@ class MainWindow(QtWidgets.QMainWindow):
         img = getattr(self, "disp_img", None)
         if img is None or not hasattr(self, "show_over"):
             return
+        f = self._overlay_f = self._overlay_factor()
         m = self._above_display_limit(img) if self.show_over.isChecked() else None
-        self._set_overlay(self.over_item, m, self._over_lut)
+        self._set_overlay(self.over_item, m, self._over_lut, f)
         m = None
         if self.show_sat.isChecked():
             m = getattr(self, "_disp_sat", None)
             if m is None:
                 m = img >= self.sat_level
-        self._set_overlay(self.sat_item, m, self._sat_lut)
+        self._set_overlay(self.sat_item, m, self._sat_lut, f)
+
+    def _overlay_factor(self):
+        """Image pixels per screen pixel, rounded up (1 at 100 % and above)."""
+        try:
+            scale = self._screen_scale()
+        except Exception:  # noqa: BLE001
+            return 1
+        if not np.isfinite(scale) or scale <= 0:
+            return 1
+        return int(min(max(np.ceil(1.0 / scale - 1e-6), 1), 64))
+
+    def _overlay_zoom_changed(self):
+        """Zoom or window size changed: draw the masks again if their reduction changes."""
+        if getattr(self, "disp_img", None) is not None and self._overlay_factor() != self._overlay_f:
+            self._draw_overlays()
 
     @staticmethod
-    def _set_overlay(item, mask, lut):
-        if mask is not None and mask.any():
-            item.setImage(mask.view(np.uint8), autoLevels=False, levels=(0, 1), lut=lut)
-            item.setVisible(True)
-        else:
+    def _reduce_mask(mask, f):
+        """f x f blocks of a mask joined with OR. The rows / columns left over at the far
+        edges go into the last block, so the result covers (h // f * f) x (w // f * f)."""
+        h, w = mask.shape
+        h2, w2 = h // f, w // f
+        m = mask[:h2 * f].reshape(h2, f, w).any(axis=1)
+        if h2 * f < h:
+            m[-1] |= mask[h2 * f:].any(axis=0)
+        out = m[:, :w2 * f].reshape(h2, w2, f).any(axis=2)
+        if w2 * f < w:
+            out[:, -1] |= m[:, w2 * f:].any(axis=1)
+        return out
+
+    @classmethod
+    def _set_overlay(cls, item, mask, lut, f=1):
+        if mask is None or not mask.any():
             item.setVisible(False)
+            return
+        f = max(1, min(f, mask.shape[0], mask.shape[1]))
+        if f > 1:
+            mask = cls._reduce_mask(mask, f)
+        item.setImage(mask.view(np.uint8), autoLevels=False, levels=(0, 1), lut=lut)
+        item.setRect(QtCore.QRectF(0, 0, mask.shape[1] * f, mask.shape[0] * f))
+        item.setVisible(True)
 
     def _above_display_limit(self, img):
         """Mask of the pixels larger than the upper display level (None: there are none)."""
@@ -1956,6 +2018,23 @@ class MainWindow(QtWidgets.QMainWindow):
         if w.kind == "RAM":
             return "Sequence Acquisition"
         return "Live Streaming"
+
+    def api_async_status(self):
+        """(pending, preparing, active, command) as HiPic's AsyncCommandStatus reports them.
+        preparing: the command was accepted but the camera capture has not started yet, so an
+        external trigger sent now would be missed."""
+        w = self.writer
+        saving = w is not None and getattr(w, "saving_ram", False)
+        if saving:
+            command = "SeqSave"
+        elif w is not None:
+            command = "AcqStart" if w.kind == "AI" else "SeqStart"
+        elif self.is_live():
+            command = "AcqStart"
+        else:
+            return False, False, False, ""
+        preparing = not saving and self.is_live() and not self.acq.started
+        return True, preparing, not preparing, command
 
     def api_seq_count(self):
         return self.writer.written if self.writer is not None else self._last_seq_count

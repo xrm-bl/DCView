@@ -35,6 +35,8 @@ class AcquisitionThread(QtCore.QThread):
         self.nbuf = nbuf
         self.display_interval = 1.0 / display_fps
         self._running = False
+        self.started = False           # True once the camera capture runs (it now accepts triggers)
+        self._failed = False           # the capture could not be started
         self._lock = threading.Lock()
         self._writer = None
         self._rec_remaining = 0
@@ -52,6 +54,9 @@ class AcquisitionThread(QtCore.QThread):
             self._rec_pending = True
             self._rec_queued = 0
             self._rec_lost = 0
+            failed = self._failed
+        if failed:      # the capture never started: close the sequence instead of waiting for ever
+            self._check_rec_finished(force=True)
 
     def cancel_recording(self):
         with self._lock:
@@ -93,7 +98,11 @@ class AcquisitionThread(QtCore.QThread):
                 cam.release()
             except Exception:  # noqa: BLE001
                 pass
+            with self._lock:
+                self._failed = True
+            self._check_rec_finished(force=True)
             return
+        self.started = True
 
         processed = 0
         last_emit = 0.0

@@ -328,8 +328,10 @@ class RemoteCommands:
         return None
 
     def asyncstatus(self, name, a):
-        rec = self.win.is_recording()
-        return f"{int(rec)},0,{int(rec)}," + ("SeqStart" if rec else "")
+        """iPending,iPreparing,iActive,sCommand (HiPic): iPreparing is 1 from the response of
+        AcqStart / SeqStart until the camera capture really runs."""
+        pending, preparing, active, command = self.win.api_async_status()
+        return f"{int(pending)},{int(preparing)},{int(active)},{command}"
 
     # ---------------------------------------------------------------- acquisition
     def acqstart(self, name, a):
@@ -393,13 +395,52 @@ class RemoteCommands:
                   "VWidth", "CameraName", "CameraInfo", "DefectCorrection",
                   "NrExposures", "ClearOnStart", "SoftBinning"]
 
+    # HiPic: "Dcam2SetupProp_xxxx" / "DCam3SetupProp_xxxx" / "DCam3AcqProp_xxxx" name a DCAM property
+    # by its label; blanks and underscores are ignored.
+    _DCAM_PROP_RE = re.compile(r"^dcam[23]?(?:setup|acq)?prop_?(.+)$", re.I)
+
+    @staticmethod
+    def _prop_key(text):
+        return re.sub(r"[^0-9a-z]", "", text.lower())
+
+    def _dcam_props(self):
+        try:
+            return self.win.cam.list_properties()
+        except Exception:  # noqa: BLE001
+            return []
+
+    def _dcam_prop_get(self, label):
+        """Value of the DCAM property `label` (read only): the name of the value for mode
+        properties, else the number."""
+        key = self._prop_key(label)
+        for d in self._dcam_props():
+            if self._prop_key(d["name"]) != key:
+                continue
+            if d["value"] is None:
+                return (CANNOT, f"property {d['name']} cannot be read now")
+            if d["text"]:
+                return d["text"].replace(",", ";")
+            v = d["value"]
+            return str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else f"{v:.10g}"
+        return (UNKNOWN, f"unknown DCAM property {label}")
+
     def camparamslist(self, name, a):
-        return f"{len(self.CAM_PARAMS)}," + ",".join(self.CAM_PARAMS)
+        names = list(self.CAM_PARAMS)
+        seen = set()
+        for d in self._dcam_props():
+            label = "".join(s[:1].upper() + s[1:].lower() for s in re.split(r"[^0-9A-Za-z]+", d["name"]) if s)
+            if label and label not in seen and d["readable"]:
+                seen.add(label)
+                names.append("Dcam2SetupProp_" + label)
+        return f"{len(names)}," + ",".join(names)
 
     def camparamget(self, name, a):
         p = a[1].lower()
         w = self.win
         cam = w.cam
+        m = self._DCAM_PROP_RE.match(a[1].strip())
+        if m:
+            return self._dcam_prop_get(m.group(1))
         if p in ("exposure", "exposuretime"):
             return fmt_ms(cam.get_exposure())
         if p in ("gain", "contrastgain"):
@@ -437,6 +478,8 @@ class RemoteCommands:
     def camparamset(self, name, a):
         p, v = a[1].lower(), a[2]
         w = self.win
+        if self._DCAM_PROP_RE.match(a[1].strip()):
+            return (CANNOT, "DCAM properties are read only (use CamParamGet)")
         if p in ("exposure", "exposuretime"):
             w.api_set_exposure(parse_time_s(v))
             return None

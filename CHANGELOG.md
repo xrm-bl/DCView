@@ -1,5 +1,30 @@
 # Changelog / 変更履歴
 
+## 1.0.3 — 2026-12-15
+
+- Faster display: an image shown smaller than 100 % is drawn from every k-th pixel instead of block means
+  (display only; statistics, profiles, cursor values and saved data use all pixels)
+  表示を高速化：100 % より小さく表示するとき、ブロック平均ではなく画素の間引きで描画
+  （表示だけ。統計・プロファイル・カーソル位置の値・保存データは全画素を使用）
+
+- Remote: `AsyncCommandStatus()` reports iPreparing as HiPic does: `1,1,0,…` from the response of AcqStart / SeqStart until
+  the camera capture really runs (send external triggers after it has become 0); it now also reports live (`AcqStart`)
+  and saving a RAM sequence (`SeqSave`)
+  リモート：`AsyncCommandStatus()` が HiPic と同じく iPreparing を返すように。AcqStart／SeqStart の応答からカメラの撮影開始が
+  終わるまで `1,1,0,…`（外部トリガーは 0 になってから）。ライブ中（`AcqStart`）と RAM の保存中（`SeqSave`）も報告
+- Remote: every DCAM property can be read by its name, written as in HiPic:
+  `CamParamGet(Setup,Dcam2SetupProp_InternalFrameInterval)`; `CamParamsList()` also lists these names (read only)
+  リモート：DCAM の全プロパティを名前で読み出し可能に（HiPic と同じ書き方）：
+  `CamParamGet(Setup,Dcam2SetupProp_InternalFrameInterval)`。`CamParamsList()` にもこれらの名前を追加（読み出し専用）
+- Fixed: red (saturated) and yellow (above the display limit) marks vanished for single pixels and thin lines whenever
+  the image was shown smaller than 100 %; a screen pixel is now coloured if any of its image pixels is marked
+  修正：画像を 100 % より小さく表示していると、孤立した画素や細い線の赤（飽和）・黄色（表示上限超え）が消えていた。
+  画面の 1 画素に含まれる画像の画素が 1 つでも該当すれば色を付けるように
+- Faster ROI statistics and profiles (no slow-down of the live view with ROIs, also large ellipses)
+  ROI の統計とプロファイルの計算を高速化（ROI があってもライブ表示が遅くならないように。大きな楕円も）
+- A sequence no longer stays “busy” for ever when the camera capture cannot be started
+  カメラの撮影を開始できなかったとき、連続撮影が「busy」のまま残らないように
+
 ## 1.0.2 — 2026-12-12
 
 - Pixels above the upper display limit are shown in yellow, as in HiPic (check box, on by default); saturated pixels stay red

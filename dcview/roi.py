@@ -164,6 +164,24 @@ class RoiManager(QtCore.QObject):
         x1, y1 = int(math.ceil(max(x, x + dx))), int(math.ceil(max(y, y + dy)))
         return max(0, x0), max(0, y0), min(w, x1), min(h, y1)
 
+    def _ellipse_mask(self, x, y, dx, dy, bounds):
+        """Mask of the ellipse inside `bounds`. The last few are kept: while live the same
+        masks are needed for every frame (statistics, table, profile)."""
+        key = (x, y, dx, dy, bounds)
+        cache = self.__dict__.setdefault("_mask_cache", {})
+        mask = cache.get(key)
+        if mask is None:
+            x0, y0, x1, y1 = bounds
+            cx, cy = x + dx / 2.0, y + dy / 2.0
+            rx, ry = max(abs(dx) / 2.0, 0.5), max(abs(dy) / 2.0, 0.5)
+            u = ((np.arange(x0, x1) + 0.5 - cx) / rx) ** 2          # one row and one column,
+            v = ((np.arange(y0, y1) + 0.5 - cy) / ry) ** 2          # not a full coordinate grid
+            mask = v[:, None] + u[None, :] <= 1.0
+            if len(cache) >= 16:
+                cache.clear()
+            cache[key] = mask
+        return mask
+
     def region_values(self, img, kind, x, y, dx, dy):
         """Pixel values inside a rect / ellipse / point. Returns (values, (x0,y0,x1,y1), mask)."""
         if kind == "point":
@@ -176,25 +194,24 @@ class RoiManager(QtCore.QObject):
             return np.empty(0), None, None
         sub = img[y0:y1, x0:x1]
         if kind == "ellipse":
-            cx, cy = x + dx / 2.0, y + dy / 2.0
-            rx, ry = max(abs(dx) / 2.0, 0.5), max(abs(dy) / 2.0, 0.5)
-            yy, xx = np.mgrid[y0:y1, x0:x1]
-            mask = ((xx + 0.5 - cx) / rx) ** 2 + ((yy + 0.5 - cy) / ry) ** 2 <= 1.0
+            mask = self._ellipse_mask(x, y, dx, dy, (x0, y0, x1, y1))
             return sub[mask], (x0, y0, x1, y1), mask
         return sub.ravel(), (x0, y0, x1, y1), None
 
     def stats_for(self, img, kind, x, y, dx, dy):
         if kind == "line":
-            prof = line_profile(img, x, y, x + dx, y + dy)
-            v = prof[1]
+            v = line_profile(img, x, y, x + dx, y + dy)[1]
+        elif kind == "rect":
+            x0, y0, x1, y1 = self._bounds(x, y, dx, dy, img.shape)
+            v = img[y0:y1, x0:x1]                # a view: no copy of the region
         else:
             v, _, _ = self.region_values(img, kind, x, y, dx, dy)
         if v.size == 0:
             return None
-        v = v.astype(np.float64)
-        imax = int(np.argmax(v))
-        return dict(mean=float(v.mean()), sd=float(v.std()), min=float(v.min()),
-                    max=float(v.max()), sum=float(v.sum()), n=int(v.size), argmax=imax)
+        # computed on the image's own type (no float copy); sums and means in float64
+        return dict(mean=float(v.mean(dtype=np.float64)), sd=float(v.std(dtype=np.float64)),
+                    min=float(v.min()), max=float(v.max()), sum=float(v.sum(dtype=np.float64)),
+                    n=int(v.size), argmax=int(np.argmax(v)))
 
     def stats(self, img, idx):
         r = self.rois.get(idx)
@@ -212,18 +229,28 @@ class RoiManager(QtCore.QObject):
         if r.kind == "line":
             d, v = line_profile(img, x, y, x + dx, y + dy)
             return d, v, tr("ライン")
-        vals, b, mask = self.region_values(img, r.kind, x, y, dx, dy)
-        if b is None:
-            return None
-        x0, y0, x1, y1 = b
-        sub = img[y0:y1, x0:x1].astype(np.float64)
-        if mask is not None:
-            sub = np.where(mask, sub, np.nan)
+        if r.kind == "point":
+            vals, b, mask = self.region_values(img, r.kind, x, y, dx, dy)
+            if b is None:
+                return None
+            x0, y0, x1, y1 = b
+        else:
+            x0, y0, x1, y1 = self._bounds(x, y, dx, dy, img.shape)
+            if x1 <= x0 or y1 <= y0:
+                return None
+            mask = self._ellipse_mask(x, y, dx, dy, (x0, y0, x1, y1)) if r.kind == "ellipse" else None
+        sub = img[y0:y1, x0:x1]
+        axis = 1 if mode == "vertical" else 0
+        if mask is None:
+            prof = sub.mean(axis=axis, dtype=np.float64)
+        else:       # mean of the pixels inside the ellipse; NaN where a row / column has none
+            total = np.sum(sub, axis=axis, dtype=np.float64, where=mask)
+            count = np.count_nonzero(mask, axis=axis)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                prof = np.where(count > 0, total / count, np.nan)
         if mode == "vertical":
-            with np.errstate(invalid="ignore"):
-                return np.arange(y0, y1), np.nanmean(sub, axis=1), tr("垂直積算（行ごとの平均）")
-        with np.errstate(invalid="ignore"):
-            return np.arange(x0, x1), np.nanmean(sub, axis=0), tr("水平積算（列ごとの平均）")
+            return np.arange(y0, y1), prof, tr("垂直積算（行ごとの平均）")
+        return np.arange(x0, x1), prof, tr("水平積算（列ごとの平均）")
 
 
 def line_profile(img, x0, y0, x1, y1):

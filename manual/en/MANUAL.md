@@ -128,6 +128,11 @@ are overlaid in yellow (as in HiPic; e.g. with a display range of 100–1002 a p
 Saturated pixels stay red. The overlay follows the upper limit at once. With “Auto” on, the top 0.5 % of the pixels
 are yellow. This affects the display only, not the saved data.
 
+**When the image is shown smaller than 100 %**: only every k-th pixel is drawn (e.g. every third at 1/3 size; this keeps
+the display fast). The skipped pixels are not visible, but red and yellow are judged on all pixels: a screen pixel is
+coloured if any of its image pixels is marked. Statistics, profiles, the value at the cursor and saved data always
+use all pixels.
+
 ### Background subtraction (“Display / ROI” tab)
 
 Subtracts a background image (e.g. a dark image) from the displayed image: image + offset − background;

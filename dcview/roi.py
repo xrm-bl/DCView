@@ -151,6 +151,17 @@ class RoiManager(QtCore.QObject):
             r.item.setPen(pg.mkPen(COLORS[i % len(COLORS)], width=w))
         self.selectionChanged.emit(idx)
 
+    def set_geometry(self, idx, x, y, dx, dy):
+        """Move / resize an existing ROI (typed coordinates)."""
+        r = self.rois.get(idx)
+        if r is None:
+            return
+        if r.kind == "line":
+            self.add("line", x, y, dx, dy, idx=idx)
+            return
+        r.item.setPos((x, y), update=False)
+        r.item.setSize((dx, dy))
+
     def _moved(self, r):
         x, y, dx, dy = r.rect()
         r.label.setPos(x, y)

@@ -101,8 +101,8 @@ Set it up in “Analog integration” at the bottom of the Camera tab and start 
 ### Information line (below the image)
 
 - **Cursor**: X, Y and intensity at the mouse position (updated during live).
-- **ROI**: coordinates of the selected ROI (rectangle / ellipse: X, Y, width, height and bottom right;
-  line: start, end, length, angle) and its mean value.
+- **ROI**: coordinates of the selected ROI (X1, Y1, X2, Y2, width, height; for a line also length and angle)
+  and its mean value.
 
 ### Zoom and pan
 
@@ -191,13 +191,20 @@ It can be opened during live view and recording.
   - **Corners** (top left, bottom right): width and height together; the opposite corner stays.
   - The diagonal handle of an ellipse: size around the centre.
 - ROI coordinates are those of the displayed (= saved) image.
+- **Showing and typing coordinates**: an ROI is given as X1, Y1, X2, Y2, width, height. Rectangle / ellipse: X1, Y1 is the
+  top left pixel and X2, Y2 the bottom right pixel (the last pixel inside; X2 = X1 + width − 1). Line: X1, Y1 is the start,
+  X2, Y2 the end, width / height are X2 − X1 and Y2 − Y1.
+  The six boxes in the ROI group of the Display / ROI tab show the selected ROI. Type a value and press **Enter** to change it.
+  - **X1, Y1, X2, Y2**: only that side (end point of a line) moves; the other three values stay, width / height change.
+  - **Width, height**: X1, Y1 stay and X2, Y2 change.
+  - An X2 smaller than X1 swaps left and right (same for Y). Leaving a box without pressing Enter changes nothing.
 - **Profile** tab: profile of the selected ROI.
   Line: values along the line. Rectangle / ellipse: “Horizontal (mean per column)” or “Vertical (mean per row)”.
   “Save profile…” writes HiPic profile format (.prf) or CSV.
   **Auto intensity axis**: on (default), the vertical axis follows the data. Off keeps the range shown at that
   moment; Lower / Upper set it as numbers. Zooming or dragging the vertical axis with the mouse also fixes it; the
   “A” button at the bottom left of the plot makes it automatic again. The setting is saved on exit.
-- **ROI statistics** tab: mean, SD, min, max, sum and pixel count of each ROI (click a row to select that ROI).
+- **ROI statistics** tab: coordinates (X1, Y1, X2, Y2, width, height), mean, SD, min, max, sum and pixel count of each ROI (click a row to select that ROI).
 
 ## 8. Saving (Save tab)
 

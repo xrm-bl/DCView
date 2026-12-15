@@ -2,6 +2,11 @@
 
 ## 1.0.3 — 2026-12-15
 
+- ROI coordinates are shown as X1, Y1, X2, Y2, width, height (information line and ROI statistics), and can be typed
+  in the Display / ROI tab: Enter in X1 / Y1 / X2 / Y2 moves that side, Enter in width / height keeps X1, Y1
+  ROI の座標を X1・Y1・X2・Y2・幅・高さ で表示（情報行・ROI統計）。「表示・ROI」タブで数値入力が可能：
+  X1・Y1・X2・Y2 は Enter でその辺が移動、幅・高さは X1・Y1 を保ったまま X2・Y2 が変化
+
 - Faster display: an image shown smaller than 100 % is drawn from every k-th pixel instead of block means
   (display only; statistics, profiles, cursor values and saved data use all pixels)
   表示を高速化：100 % より小さく表示するとき、ブロック平均ではなく画素の間引きで描画

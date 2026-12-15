@@ -183,10 +183,16 @@ EN = {
     "通信サーバを開始できません: {0}": "Cannot start the server: {0}",
     # info bar / profile / ROI table
     "X={0:5d}  Y={1:5d}  強度={2:6d}": "X={0:5d}  Y={1:5d}  I={2:6d}",
-    "ROI {0} ライン  始点=({1:.1f}, {2:.1f})  終点=({3:.1f}, {4:.1f})  長さ={5:.1f}  角度={6:.1f}°":
-        "ROI {0} line  start=({1:.1f}, {2:.1f})  end=({3:.1f}, {4:.1f})  length={5:.1f}  angle={6:.1f}°",
-    "ROI {0} {1}  X={2:.0f}  Y={3:.0f}  幅={4:.0f}  高さ={5:.0f}  （右下 {6:.0f}, {7:.0f}）":
-        "ROI {0} {1}  X={2:.0f}  Y={3:.0f}  W={4:.0f}  H={5:.0f}  (bottom right {6:.0f}, {7:.0f})",
+    "ROI {0} ライン  X1={1}  Y1={2}  X2={3}  Y2={4}  幅={5}  高さ={6}  長さ={7:.1f}  角度={8:.1f}°":
+        "ROI {0} line  X1={1}  Y1={2}  X2={3}  Y2={4}  W={5}  H={6}  length={7:.1f}  angle={8:.1f}°",
+    "ROI {0} {1}  X1={2}  Y1={3}  X2={4}  Y2={5}  幅={6}  高さ={7}":
+        "ROI {0} {1}  X1={2}  Y1={3}  X2={4}  Y2={5}  W={6}  H={7}",
+    "選択中のROI: -": "Selected ROI: -",
+    "選択中のROI: {0}（{1}）": "Selected ROI: {0} ({1})",
+    "数値を入力してください": "Enter a number",
+    "値を入力して Enter で反映します。X1・Y1・X2・Y2 はその辺（端点）だけが動き、幅・高さは X1・Y1 を保ったまま X2・Y2 が変わります":
+        "Type a value and press Enter. X1, Y1, X2, Y2 move only that side (end point); "
+        "width and height keep X1, Y1 and change X2, Y2",
     "  平均={0:.1f}": "  mean={0:.1f}",
     "距離 [pixel]": "Distance [pixel]",
     "座標 [pixel]": "Position [pixel]",

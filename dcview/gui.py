@@ -424,9 +424,9 @@ class MainWindow(QtWidgets.QMainWindow):
         bottom.addTab(pw, tr("プロファイル"))
 
         # ROI table tab
-        self.roi_table = QtWidgets.QTableWidget(0, 12)
+        self.roi_table = QtWidgets.QTableWidget(0, 14)
         self.roi_table.setHorizontalHeaderLabels(
-            ["#", tr("種類"), "X", "Y", tr("幅"), tr("高さ"), tr("平均"), "SD", tr("最小"), tr("最大"), tr("合計"), tr("画素数")])
+            ["#", tr("種類"), "X1", "Y1", "X2", "Y2", tr("幅"), tr("高さ"), tr("平均"), "SD", tr("最小"), tr("最大"), tr("合計"), tr("画素数")])
         self.roi_table.verticalHeader().hide()
         self.roi_table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         self.roi_table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
@@ -872,6 +872,22 @@ class MainWindow(QtWidgets.QMainWindow):
         b.clicked.connect(self.roiman.clear)
         gl.addWidget(b, 1, 2)
         gl.addWidget(QtWidgets.QLabel(tr("ROIは画面（＝保存画像）の座標で扱います。\nDeleteキーで選択ROIを削除。")), 2, 0, 1, 3)
+        # coordinates of the selected ROI: type a value and press Enter
+        self.roi_sel_label = QtWidgets.QLabel(tr("選択中のROI: -"))
+        gl.addWidget(self.roi_sel_label, 3, 0, 1, 3)
+        eg = QtWidgets.QGridLayout()
+        self.roi_edits = {}
+        for n, (key, lab) in enumerate([("x1", "X1"), ("y1", "Y1"), ("x2", "X2"), ("y2", "Y2"),
+                                        ("w", tr("幅")), ("h", tr("高さ"))]):
+            le = QtWidgets.QLineEdit()
+            le.setEnabled(False)
+            le.setToolTip(tr("値を入力して Enter で反映します。X1・Y1・X2・Y2 はその辺（端点）だけが動き、"
+                             "幅・高さは X1・Y1 を保ったまま X2・Y2 が変わります"))
+            le.returnPressed.connect(lambda k=key: self._roi_edit_entered(k))
+            eg.addWidget(QtWidgets.QLabel(lab), n // 2, (n % 2) * 2)
+            eg.addWidget(le, n // 2, (n % 2) * 2 + 1)
+            self.roi_edits[key] = le
+        gl.addLayout(eg, 4, 0, 1, 3)
         v.addWidget(g)
         v.addStretch(1)
         return w
@@ -1782,19 +1798,107 @@ class MainWindow(QtWidgets.QMainWindow):
         self._update_profile()
         self._update_roi_info()
 
+    @staticmethod
+    def _roi_coords(r):
+        """Texts of X1, Y1, X2, Y2, width, height of an ROI.
+        Rectangle / ellipse: X2, Y2 are the last pixels inside (X2 = X1 + width - 1).
+        Line: start and end point; width / height are X2 - X1 and Y2 - Y1."""
+        x, y, dx, dy = r.rect()
+        if r.kind == "line":
+            v = (x, y, x + dx, y + dy, dx, dy)
+            return dict(zip(("x1", "y1", "x2", "y2", "w", "h"), (f"{a:.1f}" for a in v)))
+        v = (x, y, x + dx - 1, y + dy - 1, dx, dy)
+        return dict(zip(("x1", "y1", "x2", "y2", "w", "h"), (f"{round(a):d}" for a in v)))
+
+    def _update_roi_edits(self, r, force=False):
+        edits = getattr(self, "roi_edits", None)
+        if not edits:
+            return
+        sel = self.roiman.selected
+        self.roi_sel_label.setText(tr("選択中のROI: -") if r is None
+                                   else tr("選択中のROI: {0}（{1}）").format(sel, TYPE_LABEL[r.kind]))
+        c = self._roi_coords(r) if r is not None else {}
+        for key, le in edits.items():
+            le.setEnabled(r is not None and not (r.kind == "point" and key in ("w", "h")))
+            if not force and le.hasFocus() and le.isModified():
+                continue                      # being typed: do not overwrite
+            t = c.get(key, "")
+            if le.text() != t:
+                le.setText(t)
+
+    def _roi_edit_entered(self, key):
+        """Enter in one of the coordinate boxes: move / resize the selected ROI."""
+        sel = self.roiman.selected
+        r = self.roiman.rois.get(sel) if sel is not None else None
+        if r is None:
+            return
+        try:
+            v = float(self.roi_edits[key].text().strip())
+            if not np.isfinite(v):
+                raise ValueError
+        except ValueError:
+            self._msg(tr("数値を入力してください"))
+            self._update_roi_edits(r, force=True)
+            return
+        x, y, dx, dy = r.rect()
+        if r.kind == "line":
+            x2, y2 = x + dx, y + dy
+            if key == "x1":
+                x = v
+            elif key == "y1":
+                y = v
+            elif key == "x2":
+                x2 = v
+            elif key == "y2":
+                y2 = v
+            elif key == "w":
+                x2 = x + v
+            else:
+                y2 = y + v
+            self.roiman.set_geometry(sel, x, y, x2 - x, y2 - y)
+        else:
+            v = int(round(v))
+            x, y, dx, dy = (int(round(a)) for a in (x, y, dx, dy))
+            mn = 2 if r.kind == "ellipse" else 1
+            x2, y2 = x + dx - 1, y + dy - 1
+            if r.kind == "point":
+                if key in ("x1", "x2"):
+                    x = x2 = v
+                elif key in ("y1", "y2"):
+                    y = y2 = v
+            elif key == "x1":
+                x = v
+            elif key == "y1":
+                y = v
+            elif key == "x2":
+                x2 = v
+            elif key == "y2":
+                y2 = v
+            elif key == "w":
+                x2 = x + max(v, mn) - 1
+            else:
+                y2 = y + max(v, mn) - 1
+            x, x2 = min(x, x2), max(x, x2)
+            y, y2 = min(y, y2), max(y, y2)
+            self.roiman.set_geometry(sel, x, y, max(x2 - x + 1, mn), max(y2 - y + 1, mn))
+        self._update_roi_edits(self.roiman.rois.get(sel), force=True)
+        self.roi_edits[key].selectAll()
+
     def _update_roi_info(self):
         sel = self.roiman.selected
         r = self.roiman.rois.get(sel) if sel is not None else None
+        self._update_roi_edits(r)
         if r is None:
             self.lbl_info_roi.setText("ROI: -")
             return
         x, y, dx, dy = r.rect()
+        c = self._roi_coords(r)
         if r.kind == "line":
             length = float(np.hypot(dx, dy))
             ang = float(np.degrees(np.arctan2(-dy, dx)))
-            t = (tr('ROI {0} ライン  始点=({1:.1f}, {2:.1f})  終点=({3:.1f}, {4:.1f})  長さ={5:.1f}  角度={6:.1f}°').format(sel, x, y, x + dx, y + dy, length, ang))
+            t = (tr('ROI {0} ライン  X1={1}  Y1={2}  X2={3}  Y2={4}  幅={5}  高さ={6}  長さ={7:.1f}  角度={8:.1f}°').format(sel, c["x1"], c["y1"], c["x2"], c["y2"], c["w"], c["h"], length, ang))
         else:
-            t = (tr('ROI {0} {1}  X={2:.0f}  Y={3:.0f}  幅={4:.0f}  高さ={5:.0f}  （右下 {6:.0f}, {7:.0f}）').format(sel, TYPE_LABEL[r.kind], x, y, dx, dy, x + dx - 1, y + dy - 1))
+            t = (tr('ROI {0} {1}  X1={2}  Y1={3}  X2={4}  Y2={5}  幅={6}  高さ={7}').format(sel, TYPE_LABEL[r.kind], c["x1"], c["y1"], c["x2"], c["y2"], c["w"], c["h"]))
         if self.disp_img is not None:
             st = self.roiman.stats(self.disp_img, sel)
             if st:
@@ -1806,9 +1910,9 @@ class MainWindow(QtWidgets.QMainWindow):
         rois = sorted(self.roiman.rois.items())
         self.roi_table.setRowCount(len(rois))
         for row, (i, r) in enumerate(rois):
-            x, y, dx, dy = r.rect()
             st = self.roiman.stats(img, i) if img is not None else None
-            vals = [str(i), TYPE_LABEL[r.kind], f"{x:.0f}", f"{y:.0f}", f"{dx:.0f}", f"{dy:.0f}"]
+            c = self._roi_coords(r)
+            vals = [str(i), TYPE_LABEL[r.kind]] + [c[k] for k in ("x1", "y1", "x2", "y2", "w", "h")]
             if st:
                 vals += [f"{st['mean']:.2f}", f"{st['sd']:.2f}", f"{st['min']:.0f}",
                          f"{st['max']:.0f}", f"{st['sum']:.0f}", str(st["n"])]

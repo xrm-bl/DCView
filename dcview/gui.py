@@ -1321,6 +1321,12 @@ class MainWindow(QtWidgets.QMainWindow):
         sat_mask: saturation mask for images that are not single frames (integration).
         bg_count: number of frames summed in img (the background is subtracted that often)."""
         self._src_img, self._src_sat, self._src_count = img, sat_mask, bg_count
+        if sat_mask is not None and img.dtype == np.uint16:
+            # A sum clipped at 65535 (software binning, 16-bit integration) is saturated too,
+            # even if none of the camera pixels in it reached the camera's own limit.
+            clip = img == 65535
+            if clip.any():
+                sat_mask = sat_mask | clip
         sub = self._bg_subtract(img, bg_count)
         if sub is not None:
             if sat_mask is None and bg_count == 1:

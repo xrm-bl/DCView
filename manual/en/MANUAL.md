@@ -122,6 +122,9 @@ Set it up in “Analog integration” at the bottom of the Camera tab and start 
 
 With “Show saturated pixels (≥4095) in red” on, saturated pixels are overlaid in red,
 and the number of saturated pixels follows min / mean / max in the status box.
+Saturation is judged on the camera pixel values (before software binning or integration).
+In addition, pixels whose sum was clipped at 65535 by software binning or 16-bit integration are shown in red and
+counted as saturated (the camera pixels may be below their limit, but the sum is not correct).
 
 With “Show pixels above the display limit in yellow” on, pixels larger than the upper limit of the histogram / LUT
 are overlaid in yellow (as in HiPic; e.g. with a display range of 100–1002 a pixel of value 1010 is yellow).

@@ -7,6 +7,10 @@
   ROI の座標を X1・Y1・X2・Y2・幅・高さ で表示（情報行・ROI統計）。「表示・ROI」タブで数値入力が可能：
   X1・Y1・X2・Y2 は Enter でその辺が移動、幅・高さは X1・Y1 を保ったまま X2・Y2 が変化
 
+- Pixels whose sum was clipped at 65535 by software binning (or 16-bit integration) are shown in red and counted
+  as saturated; before, they stayed white unless a camera pixel itself was saturated
+  ソフトウェアビニング（または 16 ビット積算）の合計が 65535 で頭打ちになった画素を赤で表示し、飽和画素数に数えるように。
+  これまではカメラの画素自体が飽和していないと白のままだった
 - Faster display: an image shown smaller than 100 % is drawn from every k-th pixel instead of block means
   (display only; statistics, profiles, cursor values and saved data use all pixels)
   表示を高速化：100 % より小さく表示するとき、ブロック平均ではなく画素の間引きで描画

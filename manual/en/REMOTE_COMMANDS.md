@@ -58,7 +58,7 @@ When reading responses, skip (or handle separately) lines starting with `4,`.
 | Command | Example response | Meaning |
 |---|---|---|
 | `Appinfo(type)` | `0,Appinfo,DCView` | Application name (configurable with setting `remote_appinfo`) |
-| `Appinfo(version)` | `0,Appinfo,DCView 1.1.1` | Version |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.2.0` | Version |
 | `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView folder |
 | `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | Accepted for compatibility (no action) |
 | `Status()` | `0,Status,idle` / `0,Status,busy,Live` | Overall state |
@@ -191,12 +191,15 @@ All coordinates are those of the displayed (= saved) image, after rotation / fli
 | `ImgSave(current,TIF,C:\data\one.tif,1)` | Save the displayed image. Types `TIF` / `TIFF` / `data2tiff` / `IMG`. Last argument: overwrite |
 | `ImgDataGet(current,data)` | Sends the displayed image on the data port and returns `0,ImgDataGet,width,height,bytes_per_pixel,0` (normally 2, 4 for 32-bit integration results; little endian, top row first) |
 | `ImgDataPointIntensityGet(current,x,y)` | Value at one point |
-| `ImgRoiSet(current,index,type,x,y,dx,dy)` | Create / change an ROI. Index 0–9. Type: `0` delete, `1` point, `3` line (start and offset to end), `4` rectangle, `5` full-width rectangle, `6` full-height rectangle, `7` ellipse (DCView extension). Names (`Rect`, `Line`, …) also accepted |
+| `ImgRoiSet(current,index,type,x,y,dx,dy)` | Create / change an ROI. Index 0–9. Type: `0` delete, `1` point, `3` line (start and offset to end), `4` rectangle, `5` full-width rectangle, `6` full-height rectangle, `7` ellipse (DCView extension). Names (`Point`, `Line`, `Rect`, `Ellipse`, …) also accepted. A point needs no dx, dy: `ImgRoiSet(current,2,Point,512,384)`. Deleting needs no coordinates: `ImgRoiSet(current,2,0)`. Delete all: `ImgRoiSet(current,all,0)` (the short forms and `all` are DCView extensions) |
 | `ImgRoiGet(current,index)` | `0,ImgRoiGet,4,100,100,200,150` (type,x,y,dx,dy) |
 | `ImgRoiSelectedRoiSet(current,index)` / `ImgRoiSelectedRoiGet(current)` | Selected ROI |
+| `ImgRoiListGet(current)` | Number of ROIs and their indices: `0,ImgRoiListGet,3,0,1,4` (3 ROIs: 0, 1, 4); `0,ImgRoiListGet,0` when there is none (DCView extension) |
+| `ImgRoiAnalyze(current,index,type)` | Statistics of an existing ROI (the values of the ROI statistics tab; DCView extension). Type: `mean` `sd` `count` (sum) `min` `max` → `value,pixels`; `maxpos` → `max,pixels,x,y` (not for a line); `all` → `mean,sd,min,max,sum,pixels`. A point gives the value of its pixel (1 pixel), a line the area of its line width. Index may be `selected`. Code 10 if the ROI does not exist or lies outside the image |
 | `ImgAnalyze(current,type,shape,x,y,dx,dy)` | Analysis in an area. Type: `mean` `sd` `count` (sum) `min` `max` → `value,pixels`; `maxpos` → `max,pixels,x,y`. Shape: `0` rectangle, `1` ellipse |
 | `LutSetAuto()` | Auto contrast (once) |
 | `DispParamSet(Rotation,90)` / `DispParamSet(FlipH,1)` / `DispParamSet(FlipV,0)` / `DispParamGet(…)` | Image orientation (DCView extension; also applied to saving) |
+| `DispParamSet(ShowRoi,0)` / `DispParamSet(ShowRoi,1)` / `DispParamGet(ShowRoi)` | Hide / show the ROIs on the image (DCView extension). Hidden ROIs can still be created, read and analysed. Creating an ROI by remote does not change this setting |
 
 ## 5. Examples
 

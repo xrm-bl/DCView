@@ -8,7 +8,7 @@ import math
 
 import numpy as np
 import pyqtgraph as pg
-from pyqtgraph.Qt import QtCore
+from pyqtgraph.Qt import QtCore, QtGui
 from .i18n import tr
 
 MAX_ROIS = 10
@@ -18,7 +18,7 @@ COLORS = ["#ffd400", "#00e5ff", "#ff4fd8", "#7CFC00", "#ff8c00",
 # HiPic RemoteEx ROI type numbers (ImgRoiGet/Set); 7 = ellipse is a DCView extension
 HIPIC_TYPE = {"point": 1, "line": 3, "rect": 4, "ellipse": 7}
 TYPE_FROM_HIPIC = {1: "point", 3: "line", 4: "rect", 5: "rect", 6: "rect", 7: "ellipse"}
-TYPE_LABEL = {"rect": tr("矩形"), "ellipse": tr("楕円"), "line": tr("ライン"), "point": tr("点")}
+TYPE_LABEL = {"rect": tr("矩形"), "ellipse": tr("楕円"), "line": tr("ライン"), "point": tr("ポイント")}
 
 
 def add_side_handles(item):
@@ -42,6 +42,56 @@ class _Ellipse(pg.EllipseROI):
         self.addScaleHandle([1, 1], [0, 0])
         self.addScaleHandle([0, 0], [1, 1])
         add_side_handles(self)
+
+
+class _Point(pg.ROI):
+    """One pixel, drawn as a cross whose size on the screen does not change with the zoom.
+    The middle is left open so that the pixel itself stays visible."""
+    GAP = 3        # screen pixels left open on each side of the centre (at least the pixel itself)
+    ARM = 9        # length of each arm in screen pixels
+    GRAB = 7       # half size of the area that can be clicked / dragged, in screen pixels
+
+    def __init__(self, pos, **kw):
+        super().__init__(pos, (1, 1), **kw)
+        self.translateSnap = True
+
+    def _unit(self):
+        """Size of one screen pixel in image pixels (x, y)."""
+        try:
+            vx, vy = self.pixelVectors()
+        except Exception:  # noqa: BLE001
+            vx = vy = None
+        if vx is None or vy is None:
+            return 1.0, 1.0
+        return (max(abs(vx.x()), abs(vx.y()), 1e-9), max(abs(vy.x()), abs(vy.y()), 1e-9))
+
+    def _extent(self):
+        ux, uy = self._unit()
+        gx, gy = max(self.GAP * ux, 0.5 + 2 * ux), max(self.GAP * uy, 0.5 + 2 * uy)
+        return gx, gy, gx + self.ARM * ux, gy + self.ARM * uy, ux, uy
+
+    def boundingRect(self):
+        gx, gy, ax, ay, ux, uy = self._extent()
+        return QtCore.QRectF(0.5 - ax - 2 * ux, 0.5 - ay - 2 * uy, 2 * ax + 4 * ux, 2 * ay + 4 * uy)
+
+    def shape(self):
+        ux, uy = self._unit()
+        sx, sy = max(self.GRAB * ux, 0.5), max(self.GRAB * uy, 0.5)
+        p = QtGui.QPainterPath()
+        p.addRect(QtCore.QRectF(0.5 - sx, 0.5 - sy, 2 * sx, 2 * sy))
+        return p
+
+    def viewTransformChanged(self):
+        self.prepareGeometryChange()
+        self.update()
+
+    def paint(self, p, *args):
+        gx, gy, ax, ay, _, _ = self._extent()
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, False)
+        p.setPen(self.currentPen)
+        L = QtCore.QLineF
+        p.drawLines([L(0.5 - ax, 0.5, 0.5 - gx, 0.5), L(0.5 + gx, 0.5, 0.5 + ax, 0.5),
+                     L(0.5, 0.5 - ay, 0.5, 0.5 - gy), L(0.5, 0.5 + gy, 0.5, 0.5 + ay)])
 
 
 class RoiItem:
@@ -78,6 +128,7 @@ class RoiManager(QtCore.QObject):
         self.rois = {}                 # idx -> RoiItem
         self.selected = None
         self.line_width = 1            # width given to new line ROIs
+        self.visible = True            # ROIs drawn on the image (measurements go on when hidden)
 
     # ---------------------------------------------------------- creation
     def free_index(self):
@@ -100,14 +151,13 @@ class RoiManager(QtCore.QObject):
         elif kind == "ellipse":
             item = _Ellipse((x, y), (max(dx, 2), max(dy, 2)), pen=pen, hoverPen=hover,
                             removable=True)
+        elif kind == "point":
+            item = _Point((math.floor(x), math.floor(y)), pen=pen, hoverPen=hover)
         else:
-            if kind == "point":
-                dx = dy = 1
             item = pg.RectROI((x, y), (max(dx, 1), max(dy, 1)), pen=pen, hoverPen=hover,
                               removable=True)
             item.addScaleHandle([0, 0], [1, 1])
-            if kind != "point":
-                add_side_handles(item)
+            add_side_handles(item)
         if kind != "line":
             item.translateSnap = True
             item.scaleSnap = True
@@ -124,6 +174,9 @@ class RoiManager(QtCore.QObject):
             self.vb.addItem(band, ignoreBounds=True)
         r = RoiItem(idx, kind, item, label,
                     width=max(1, int(width or self.line_width)) if kind == "line" else 1, band=band)
+        for it in (item, label, band):
+            if it is not None:
+                it.setVisible(self.visible)
         self.rois[idx] = r
         item.sigRegionChanged.connect(lambda *_: self._moved(r))
         item.sigClicked.connect(lambda *_: self.select(idx))
@@ -163,6 +216,14 @@ class RoiManager(QtCore.QObject):
             r.item.setPen(pg.mkPen(COLORS[i % len(COLORS)], width=w))
         self.selectionChanged.emit(idx)
 
+    def set_visible(self, on):
+        """Show / hide all ROIs on the image. Statistics and profiles are not affected."""
+        self.visible = bool(on)
+        for r in self.rois.values():
+            for it in (r.item, r.label, r.band):
+                if it is not None:
+                    it.setVisible(self.visible)
+
     def set_geometry(self, idx, x, y, dx, dy):
         """Move / resize an existing ROI (typed coordinates)."""
         r = self.rois.get(idx)
@@ -170,6 +231,9 @@ class RoiManager(QtCore.QObject):
             return
         if r.kind == "line":
             self.add("line", x, y, dx, dy, idx=idx, width=r.width)
+            return
+        if r.kind == "point":
+            r.item.setPos((math.floor(x), math.floor(y)))
             return
         r.item.setPos((x, y), update=False)
         r.item.setSize((dx, dy))
@@ -185,7 +249,10 @@ class RoiManager(QtCore.QObject):
 
     def _moved(self, r):
         x, y, dx, dy = r.rect()
-        r.label.setPos(x, y)
+        if r.kind == "point":
+            r.label.setPos(x + 0.5, y + 0.5)       # number in the upper right corner of the cross
+        else:
+            r.label.setPos(x, y)
         if r.band is not None:
             length = math.hypot(dx, dy)
             if r.width > 1 and length > 0:
@@ -265,20 +332,16 @@ class RoiManager(QtCore.QObject):
         r = self.rois.get(idx)
         if r is None:
             return None
+        if r.kind == "point":
+            return None                            # one pixel: its value is in the statistics
         x, y, dx, dy = r.rect()
         if r.kind == "line":
             d, v = line_profile(img, x, y, x + dx, y + dy, r.width)
             return d, v, (tr("ライン") if r.width <= 1 else tr("ライン（幅 {0} 画素の平均）").format(r.width))
-        if r.kind == "point":
-            vals, b, mask = self.region_values(img, r.kind, x, y, dx, dy)
-            if b is None:
-                return None
-            x0, y0, x1, y1 = b
-        else:
-            x0, y0, x1, y1 = self._bounds(x, y, dx, dy, img.shape)
-            if x1 <= x0 or y1 <= y0:
-                return None
-            mask = self._ellipse_mask(x, y, dx, dy, (x0, y0, x1, y1)) if r.kind == "ellipse" else None
+        x0, y0, x1, y1 = self._bounds(x, y, dx, dy, img.shape)
+        if x1 <= x0 or y1 <= y0:
+            return None
+        mask = self._ellipse_mask(x, y, dx, dy, (x0, y0, x1, y1)) if r.kind == "ellipse" else None
         sub = img[y0:y1, x0:x1]
         axis = 1 if mode == "vertical" else 0
         if mask is None:

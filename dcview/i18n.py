@@ -126,6 +126,17 @@ EN = {
     "楕円": "Ellipse",
     "ライン": "Line",
     "点": "Point",
+    "ポイント": "Point",
+    "画像上をクリックした画素にポイント ROI（十字）を置きます。その画素の値を ROI 統計の「平均」に表示します":
+        "Click on the image to put a point ROI (a cross) on that pixel. Its value is shown as “Mean” in the ROI statistics",
+    "ROIを表示": "Show ROIs",
+    "オフにすると画像上の ROI を隠します（統計とプロファイルは続きます）。新しく ROI を描くとオンに戻ります":
+        "When off, the ROIs on the image are hidden (statistics and profile go on). Drawing a new ROI switches it on again",
+    "画像上をクリックしてポイント ROI を置いてください": "Click on the image to put the point ROI",
+    "ROI {0} ポイント  X={1}  Y={2}": "ROI {0} point  X={1}  Y={2}",
+    "  値={0:.0f}": "  value={0:.0f}",
+    "  値=-（画像の外）": "  value=- (outside the image)",
+    "ROI {0}: ポイント（プロファイルなし）": "ROI {0}: point (no profile)",
     "選択ROIを削除": "Delete selected ROI",
     "全削除": "Delete all",
     "ROIは画面（＝保存画像）の座標で扱います。\nDeleteキーで選択ROIを削除。":

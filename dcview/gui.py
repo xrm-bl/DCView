@@ -165,7 +165,7 @@ def save_settings(s):
 # ====================================================================== drawing
 class DrawViewBox(pg.ViewBox):
     """ViewBox that can draw a rectangle / ellipse / line ROI by mouse drag
-    (with Shift: square / circle)."""
+    (with Shift: square / circle), and place a point ROI by a click."""
     drawn = QtCore.Signal(str, float, float, float, float)
 
     def __init__(self, *a, **kw):
@@ -173,12 +173,26 @@ class DrawViewBox(pg.ViewBox):
         self.draw_kind = None
         self._rubber = None
 
+    def mouseClickEvent(self, ev):
+        if self.draw_kind == "point" and ev.button() == QtCore.Qt.MouseButton.LeftButton:
+            ev.accept()
+            p = self.mapSceneToView(ev.scenePos())
+            self.draw_kind = None
+            self.drawn.emit("point", float(np.floor(p.x())), float(np.floor(p.y())), 1.0, 1.0)
+            return
+        super().mouseClickEvent(ev)
+
     def mouseDragEvent(self, ev, axis=None):
         if self.draw_kind is None or ev.button() != QtCore.Qt.MouseButton.LeftButton:
             return super().mouseDragEvent(ev, axis)
         ev.accept()
         p0 = self.mapSceneToView(ev.buttonDownScenePos())
         p1 = self.mapSceneToView(ev.scenePos())
+        if self.draw_kind == "point":              # a drag instead of a click: the point is put where it ends
+            if ev.isFinish():
+                self.draw_kind = None
+                self.drawn.emit("point", float(np.floor(p1.x())), float(np.floor(p1.y())), 1.0, 1.0)
+            return
         # Shift held: square / circle (equal width and height, from the start point
         # towards the cursor); checked on every move, so Shift may be pressed mid-drag
         square = (self.draw_kind in ("rect", "ellipse")
@@ -951,18 +965,29 @@ class MainWindow(QtWidgets.QMainWindow):
         g = QtWidgets.QGroupBox(tr("ROI（画像上をドラッグして描く・最大10個）"))
         gl = QtWidgets.QGridLayout(g)
         self.roi_btns = {}
-        for i, (kind, label) in enumerate([("rect", tr("矩形")), ("ellipse", tr("楕円")), ("line", tr("ライン"))]):
+        bh = QtWidgets.QHBoxLayout()
+        for kind, label in [("rect", tr("矩形")), ("ellipse", tr("楕円")), ("line", tr("ライン")),
+                            ("point", tr("ポイント"))]:
             b = QtWidgets.QPushButton(label)
             b.setCheckable(True)
             b.toggled.connect(lambda on, k=kind: self._roi_draw_mode(k, on))
-            gl.addWidget(b, 0, i)
+            bh.addWidget(b)
             self.roi_btns[kind] = b
+        self.roi_btns["point"].setToolTip(tr("画像上をクリックした画素にポイント ROI（十字）を置きます。"
+                                             "その画素の値を ROI 統計の「平均」に表示します"))
+        gl.addLayout(bh, 0, 0, 1, 3)
         b = QtWidgets.QPushButton(tr("選択ROIを削除"))
         b.clicked.connect(self._roi_delete_selected)
-        gl.addWidget(b, 1, 0, 1, 2)
+        gl.addWidget(b, 1, 0)
         b = QtWidgets.QPushButton(tr("全削除"))
         b.clicked.connect(self.roiman.clear)
-        gl.addWidget(b, 1, 2)
+        gl.addWidget(b, 1, 1)
+        self.cb_show_roi = QtWidgets.QCheckBox(tr("ROIを表示"))
+        self.cb_show_roi.setChecked(True)
+        self.cb_show_roi.setToolTip(tr("オフにすると画像上の ROI を隠します（統計とプロファイルは続きます）。"
+                                       "新しく ROI を描くとオンに戻ります"))
+        self.cb_show_roi.toggled.connect(self.roiman.set_visible)
+        gl.addWidget(self.cb_show_roi, 1, 2)
         gl.addWidget(QtWidgets.QLabel(tr("ROIは画面（＝保存画像）の座標で扱います。\nDeleteキーで選択ROIを削除。")), 2, 0, 1, 3)
         # coordinates of the selected ROI: type a value and press Enter
         self.roi_sel_label = QtWidgets.QLabel(tr("選択中のROI: -"))
@@ -2029,7 +2054,10 @@ class MainWindow(QtWidgets.QMainWindow):
                     b.setChecked(False)
                     b.blockSignals(False)
             self.vb.draw_kind = kind
-            self._msg(tr('画像上をドラッグして{0}ROIを描いてください').format(TYPE_LABEL[kind]))
+            if kind == "point":
+                self._msg(tr("画像上をクリックしてポイント ROI を置いてください"))
+            else:
+                self._msg(tr('画像上をドラッグして{0}ROIを描いてください').format(TYPE_LABEL[kind]))
         elif self.vb.draw_kind == kind:
             self.vb.draw_kind = None
 
@@ -2040,6 +2068,13 @@ class MainWindow(QtWidgets.QMainWindow):
             b.blockSignals(False)
         if self.roiman.add(kind, x, y, dx, dy) is None:
             self._msg(tr("ROIは10個までです"))
+        elif not self.cb_show_roi.isChecked():
+            self.cb_show_roi.setChecked(True)      # a ROI drawn by hand should be seen
+
+    def api_show_rois(self, on=None):
+        if on is not None:
+            self.cb_show_roi.setChecked(bool(on))
+        return self.cb_show_roi.isChecked()
 
     # ---------------------------------------------------------------- profile intensity axis
     def _prof_y_auto(self, on, keep_current=True):
@@ -2205,6 +2240,11 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         x, y, dx, dy = r.rect()
         c = self._roi_coords(r)
+        if r.kind == "point":
+            t = tr('ROI {0} ポイント  X={1}  Y={2}').format(sel, c["x1"], c["y1"])
+            st = self.roiman.stats(self.disp_img, sel) if self.disp_img is not None else None
+            self.lbl_info_roi.setText(t + (tr('  値={0:.0f}').format(st['mean']) if st else tr('  値=-（画像の外）')))
+            return
         if r.kind == "line":
             length = float(np.hypot(dx, dy))
             ang = float(np.degrees(np.arctan2(-dy, dx)))
@@ -2253,6 +2293,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.prof_curve.setData([], [])
             self._prof = None
             self._update_peak()
+            if self.roiman.rois[sel].kind == "point":
+                self.prof_plot.setTitle(tr("ROI {0}: ポイント（プロファイルなし）").format(sel),
+                                        color=getattr(self, "_plot_ink", "#C8C8C8"))
             return
         xs, ys, label = res
         self._prof = (xs, ys, sel)
@@ -2462,7 +2505,7 @@ class MainWindow(QtWidgets.QMainWindow):
         """Crop rectangle (x, y, w, h) of the selected rectangle / ellipse ROI inside an image of
         `shape`, or raises ValueError."""
         r = self.roiman.rois.get(self.roiman.selected)
-        if r is None or r.kind == "line":
+        if r is None or r.kind in ("line", "point"):
             raise ValueError(tr("「ROIの範囲だけ保存」には矩形か楕円のROIを選択してください"))
         x, y, dx, dy = r.rect()
         h, w = shape

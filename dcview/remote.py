@@ -14,6 +14,7 @@ Protocol (HiPic RemoteEx Programmer's Handbook):
 Commands are executed in the GUI thread (signal + wait), so the GUI and the
 remote client always see the same state.
 """
+import math
 import os
 import re
 import socket
@@ -264,6 +265,7 @@ class RemoteCommands:
             "seqimgexist": self.seqimgexist,
             "imgsave": self.imgsave, "imgdataget": self.imgdataget,
             "imgroiget": self.imgroiget, "imgroiset": self.imgroiset,
+            "imgroilistget": self.imgroilistget, "imgroianalyze": self.imgroianalyze,
             "imgroiselectedroiget": self.imgroiselget, "imgroiselectedroiset": self.imgroiselset,
             "imganalyze": self.imganalyze, "imgdatapointintensityget": self.imgpoint,
             "lutsetauto": self.lutsetauto,
@@ -766,14 +768,42 @@ class RemoteCommands:
         x, y, dx, dy = r.rect()
         return f"{HIPIC_TYPE[r.kind]},{round(x)},{round(y)},{round(dx)},{round(dy)}"
 
+    def imgroilistget(self, name, a):
+        """Number of ROIs, then their indices."""
+        idx = sorted(self.win.roiman.rois)
+        return ",".join(str(v) for v in [len(idx)] + idx)
+
+    def imgroianalyze(self, name, a):
+        """Statistics of an existing ROI: ImgRoiAnalyze(current,index,type)."""
+        i = self._roi_index(a[1])
+        typ = a[2].lower()
+        r = self.win.roiman.rois.get(i)
+        if r is None:
+            raise ValueError(f"ROI {i} does not exist")
+        img = self.win.current_image()
+        if img is None:
+            return (CANNOT, "no image")
+        return self._analyze(img, typ, a[2], r.kind, *r.rect(), width=r.width)
+
     def imgroiset(self, name, a):
         rm = self.win.roiman
-        i = self._roi_index(a[1])
         t = self._roi_type(a[2])
+        if a[1].lower() == "all":
+            if t != 0:
+                raise ValueError("'all' is for deleting only (type 0)")
+            rm.clear()
+            return None
+        i = self._roi_index(a[1])
         if t == 0:
             rm.remove(i)
             return None
-        x, y, dx, dy = (float(v) for v in a[3:7])
+        if t == 1:                                  # point: dx, dy are not needed
+            x, y = float(a[3]), float(a[4])
+            dx = dy = 1.0
+        else:
+            x, y, dx, dy = float(a[3]), float(a[4]), float(a[5]), float(a[6])
+        if not all(math.isfinite(v) for v in (x, y, dx, dy)):
+            raise ValueError("bad coordinate")
         img = self.win.current_image()
         if img is not None and t in (5, 6):
             h, w = img.shape
@@ -803,10 +833,17 @@ class RemoteCommands:
         if img is None:
             return (CANNOT, "no image")
         kind = "ellipse" if roitype == 1 else "rect"
-        st = self.win.roiman.stats_for(img, kind, x, y, dx, dy)
+        return self._analyze(img, typ, a[1], kind, x, y, dx, dy)
+
+    def _analyze(self, img, typ, typ_text, kind, x, y, dx, dy, width=1):
+        st = self.win.roiman.stats_for(img, kind, x, y, dx, dy, width=width)
         if st is None:
             raise ValueError("empty ROI")
+        if typ == "all":
+            return ",".join(f"{st[k]:.10g}" for k in ("mean", "sd", "min", "max", "sum")) + f",{st['n']}"
         if typ == "maxpos":
+            if kind == "line":
+                return (CANNOT, "maxpos is not available for a line ROI")
             vals, b, mask = self.win.roiman.region_values(img, kind, x, y, dx, dy)
             x0, y0, x1, y1 = b
             sub = img[y0:y1, x0:x1].astype(float)
@@ -817,7 +854,7 @@ class RemoteCommands:
             return f"{st['max']:g},{st['n']},{x0 + xx},{y0 + yy}"
         key = {"mean": "mean", "sd": "sd", "count": "sum", "min": "min", "max": "max"}.get(typ)
         if key is None:
-            return (UNKNOWN, f"type {a[1]} not supported")
+            return (UNKNOWN, f"type {typ_text} not supported")
         return f"{st[key]:.10g},{st['n']}"
 
     def imgpoint(self, name, a):
@@ -843,6 +880,8 @@ class RemoteCommands:
             return str(int(fh))
         if p == "flipv":
             return str(int(fv))
+        if p == "showroi":
+            return str(int(self.win.api_show_rois()))
         return (UNKNOWN, f"unknown parameter {a[0]}")
 
     def dispparamset(self, name, a):
@@ -856,6 +895,8 @@ class RemoteCommands:
             self.win.api_set_display(flip_h=parse_bool(v))
         elif p == "flipv":
             self.win.api_set_display(flip_v=parse_bool(v))
+        elif p == "showroi":
+            self.win.api_show_rois(parse_bool(v))
         else:
             return (UNKNOWN, f"unknown parameter {a[0]}")
         return None

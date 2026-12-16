@@ -200,7 +200,14 @@ It can be opened during live view and recording.
 
 - Press “Rectangle”, “Ellipse” or “Line” in the Display / ROI tab and drag on the image. Up to 10 ROIs (numbers 0–9).
   Drag **with Shift held** for a square or circle (same number of pixels in width and height; Shift may also be pressed during the drag).
+- **Point**: press “Point” and **click** on the image to put a point ROI on that pixel. It is drawn as a cross (+)
+  with its number; the cross keeps its size on the screen at any zoom (the middle is left open so that the pixel stays
+  visible). Drag it to move it pixel by pixel, or type X1 / Y1. The value of the pixel is shown in the information line
+  below the image and as “Mean” in the ROI statistics tab (pixel count 1). A point has no profile and cannot be used
+  for “Save ROI area only”.
 - Click to select, drag the handles (◇) to resize, drag to move. Delete key or “Delete selected ROI”; “Delete all”.
+- **Show ROIs**: when off, all ROIs (outlines and numbers) are hidden on the image. Statistics and profile go on.
+  Drawing a new ROI switches it on again. This setting is not saved (ROIs are shown at start-up).
 - Handles of rectangles and ellipses:
   - **Middle of each side** (on an ellipse: its top, bottom, left and right points): top / bottom change only the
     height, left / right only the width; the opposite side stays where it is.

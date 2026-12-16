@@ -59,7 +59,7 @@ DCView は HiPic の RemoteEx と同じ方式の TCP コマンドで外部から
 | コマンド | 応答の例 | 内容 |
 |---|---|---|
 | `Appinfo(type)` | `0,Appinfo,DCView` | アプリ名（設定 `remote_appinfo` で変更可） |
-| `Appinfo(version)` | `0,Appinfo,DCView 1.1.1` | バージョン |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.2.0` | バージョン |
 | `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView のフォルダ |
 | `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | 互換のため受け付けます（何もしません） |
 | `Status()` | `0,Status,idle` / `0,Status,busy,Live` | 全体の状態 |
@@ -190,12 +190,15 @@ CamParamSet(Setup,Dcam2SetupProp_ReadoutSpeed,FAST)    → 0,CamParamSet
 | `ImgSave(current,TIF,C:\data\one.tif,1)` | 表示中の画像を保存。形式は `TIF` / `TIFF` / `data2tiff` / `IMG`。最後の引数は上書き可否 |
 | `ImgDataGet(current,data)` | 表示中の画像をデータポートへ送り、`0,ImgDataGet,幅,高さ,バイト数/画素,0` を返す（通常 2、32 ビット積算画像は 4。リトルエンディアン、上の行から順） |
 | `ImgDataPointIntensityGet(current,x,y)` | 1 点の値 |
-| `ImgRoiSet(current,番号,種類,x,y,dx,dy)` | ROI を作る・変える。番号 0〜9。種類：`0` 削除、`1` 点、`3` ライン（始点と終点までの差分）、`4` 矩形、`5` 全幅の矩形、`6` 全高の矩形、`7` 楕円（DCView の拡張）。名前（`Rect` `Line` など）でも可 |
+| `ImgRoiSet(current,番号,種類,x,y,dx,dy)` | ROI を作る・変える。番号 0〜9。種類：`0` 削除、`1` ポイント、`3` ライン（始点と終点までの差分）、`4` 矩形、`5` 全幅の矩形、`6` 全高の矩形、`7` 楕円（DCView の拡張）。名前（`Point` `Line` `Rect` `Ellipse` など）でも可。ポイントは dx・dy を省略可：`ImgRoiSet(current,2,Point,512,384)`。削除は座標を省略可：`ImgRoiSet(current,2,0)`。全削除：`ImgRoiSet(current,all,0)`（省略と `all` は DCView の拡張） |
 | `ImgRoiGet(current,番号)` | `0,ImgRoiGet,4,100,100,200,150`（種類,x,y,dx,dy） |
 | `ImgRoiSelectedRoiSet(current,番号)` / `ImgRoiSelectedRoiGet(current)` | 選択 ROI |
+| `ImgRoiListGet(current)` | ROI の個数と番号：`0,ImgRoiListGet,3,0,1,4`（3 個、番号 0・1・4）。無いときは `0,ImgRoiListGet,0`（DCView の拡張） |
+| `ImgRoiAnalyze(current,番号,種類)` | 既にある ROI の統計（画面の ROI統計と同じ値。DCView の拡張）。種類：`mean` `sd` `count`（合計） `min` `max` → `値,画素数`、`maxpos` → `最大値,画素数,x,y`（ラインは不可）、`all` → `平均,SD,最小,最大,合計,画素数`。ポイントはその画素の値（画素数 1）、ラインはライン幅の範囲。番号は `selected` も可。ROI が無い・画像の外のときはコード 10 |
 | `ImgAnalyze(current,種類,形,x,y,dx,dy)` | 範囲内の解析。種類：`mean` `sd` `count`（合計） `min` `max` → `値,画素数`、`maxpos` → `最大値,画素数,x,y`。形：`0` 矩形、`1` 楕円 |
 | `LutSetAuto()` | 自動コントラスト（1 回） |
 | `DispParamSet(Rotation,90)` / `DispParamSet(FlipH,1)` / `DispParamSet(FlipV,0)` / `DispParamGet(…)` | 画像の向き（DCView の拡張。保存にも適用） |
+| `DispParamSet(ShowRoi,0)` / `DispParamSet(ShowRoi,1)` / `DispParamGet(ShowRoi)` | 画像上の ROI を隠す・表示する（DCView の拡張）。隠していても ROI の作成・読み出し・統計はできます。リモートで ROI を作っても表示・非表示は変わりません |
 
 ## 5. 例
 

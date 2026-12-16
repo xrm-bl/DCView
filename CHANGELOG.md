@@ -1,5 +1,19 @@
 # Changelog / 変更履歴
 
+## 1.2.0 — 2026-12-16
+
+- Point ROI (“Point” button, click on the image): drawn as a cross of constant size on the screen; the value of the
+  pixel is shown in the information line and as mean in the ROI statistics
+  ポイント ROI を追加（「ポイント」ボタン、画像上をクリック）：画面上で大きさが一定の十字で表示。その画素の値を
+  情報行と ROI統計の「平均」に表示
+- “Show ROIs” check box and remote `DispParamSet(ShowRoi,0/1)`: hide / show the ROIs on the image
+  「ROIを表示」チェックとリモートの `DispParamSet(ShowRoi,0/1)`：画像上の ROI の表示・非表示
+- Remote: `ImgRoiListGet(current)` (existing ROIs), `ImgRoiAnalyze(current,index,type)` (statistics of an existing ROI,
+  also line and point), `ImgRoiSet(current,all,0)` (delete all), short forms `ImgRoiSet(current,n,Point,x,y)` and
+  `ImgRoiSet(current,n,0)`
+  リモート：`ImgRoiListGet(current)`（ROI の一覧）、`ImgRoiAnalyze(current,番号,種類)`（既にある ROI の統計。ライン・
+  ポイントも可）、`ImgRoiSet(current,all,0)`（全削除）、省略形 `ImgRoiSet(current,n,Point,x,y)`・`ImgRoiSet(current,n,0)`
+
 ## 1.1.1 — 2026-12-16
 
 - Profile: two cursors that can be dragged; peak and FWHM are taken between them (can be switched off)

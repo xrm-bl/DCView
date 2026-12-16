@@ -216,12 +216,22 @@ It can be opened during live view and recording.
   - An X2 smaller than X1 swaps left and right (same for Y). Leaving a box without pressing Enter changes nothing.
 - **Profile** tab: profile of the selected ROI.
   Line: values along the line. Rectangle / ellipse: “Horizontal (mean per column)” or “Vertical (mean per row)”.
+  **Line width**: “Line width” in the ROI box of the Display / ROI tab sets the width (pixels) of a line ROI. The
+  profile is the mean over that many pixels across the line, which reduces noise (1 = values on the line only).
+  From a width of 2 the area is outlined with a dashed frame on the image. The ROI statistics use the same area.
+  The value applies to the selected line and to lines drawn afterwards; each line keeps its own width.
   “Save profile…” writes HiPic profile format (.prf) or CSV.
   **Peak and FWHM**: above the plot, the position and value of the maximum of the profile and its full width at half
   maximum. The half level is midway between the minimum and the maximum of the profile; the width is taken between the
   linearly interpolated crossings on both sides of the peak and drawn as a red dashed line. With a pixel size set it is
   also given in µm. “-” if the profile does not fall to the half level inside the ROI. As the minimum is the baseline,
   take it as a guide when the background is tilted or noisy. Widths of dips are not evaluated.
+  **Two cursors**: when on (default), the plot shows two vertical cursor lines. Drag them; the position is written on
+  each line. Peak and FWHM are taken **only between the two cursors** (maximum, minimum and half level of that part).
+  Use them when there are several peaks or to leave out the background at the ends. The cursor positions and their
+  distance are shown above the plot. “Reset cursors” puts them back near the two ends of the profile (at 10 % and
+  90 %); selecting another ROI or changing the direction does the same. When off, the whole profile is used.
+  A saved profile is always the whole profile.
   **Auto intensity axis**: on (default), the vertical axis follows the data. Off keeps the range shown at that
   moment; Lower / Upper set it as numbers. Zooming or dragging the vertical axis with the mouse also fixes it; the
   “A” button at the bottom left of the plot makes it automatic again. The setting is saved on exit.
@@ -368,6 +378,7 @@ Items not on screen can be edited in this file (edit it while DCView is not runn
 | `bg_on` / `bg_file` / `bg_offset` | false / empty / 0 | Background subtraction on / off, background image file, offset |
 | `show_crosshair` / `crosshair_pos` | false / centre | Cross-hair on / off and its position |
 | `pixel_size_um` / `show_scalebar` | 0 / false | Pixel size (µm, 0 = not set) and scale bar on / off |
+| `profile_cursors` | true | Two cursors in the profile (peak and FWHM between the cursors) |
 | `profile_auto_y` / `profile_y_range` | true / [0, 4095] | Profile intensity axis automatic, and its limits when fixed |
 | `remote_appinfo` | `DCView` | Answer of `Appinfo(type)`; `HiPic` for old HiPic-only clients |
 | `remote_scope` / `remote_allowed` | `local` / empty | Remote access scope and allowed IPs |

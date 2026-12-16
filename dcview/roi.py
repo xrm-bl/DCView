@@ -45,11 +45,13 @@ class _Ellipse(pg.EllipseROI):
 
 
 class RoiItem:
-    def __init__(self, idx, kind, item, label):
+    def __init__(self, idx, kind, item, label, width=1, band=None):
         self.idx = idx
         self.kind = kind
         self.item = item
         self.label = label
+        self.width = width             # line only: pixels averaged across the line
+        self.band = band               # line only: outline of that width
 
     # geometry in image pixel coordinates
     def rect(self):
@@ -75,6 +77,7 @@ class RoiManager(QtCore.QObject):
         self.vb = viewbox
         self.rois = {}                 # idx -> RoiItem
         self.selected = None
+        self.line_width = 1            # width given to new line ROIs
 
     # ---------------------------------------------------------- creation
     def free_index(self):
@@ -83,7 +86,7 @@ class RoiManager(QtCore.QObject):
                 return i
         return None
 
-    def add(self, kind, x, y, dx, dy, idx=None):
+    def add(self, kind, x, y, dx, dy, idx=None, width=None):
         if idx is None:
             idx = self.free_index()
             if idx is None:
@@ -113,7 +116,14 @@ class RoiManager(QtCore.QObject):
         label.setZValue(21)
         self.vb.addItem(item)
         self.vb.addItem(label)
-        r = RoiItem(idx, kind, item, label)
+        band = None
+        if kind == "line":
+            band = pg.PlotCurveItem(pen=pg.mkPen(COLORS[idx % len(COLORS)], width=1,
+                                                 style=QtCore.Qt.PenStyle.DashLine))
+            band.setZValue(19)
+            self.vb.addItem(band, ignoreBounds=True)
+        r = RoiItem(idx, kind, item, label,
+                    width=max(1, int(width or self.line_width)) if kind == "line" else 1, band=band)
         self.rois[idx] = r
         item.sigRegionChanged.connect(lambda *_: self._moved(r))
         item.sigClicked.connect(lambda *_: self.select(idx))
@@ -135,6 +145,8 @@ class RoiManager(QtCore.QObject):
             return
         self.vb.removeItem(r.item)
         self.vb.removeItem(r.label)
+        if r.band is not None:
+            self.vb.removeItem(r.band)
         if self.selected == idx:
             self.selected = next(iter(self.rois), None)
             self.selectionChanged.emit(-1 if self.selected is None else self.selected)
@@ -157,14 +169,31 @@ class RoiManager(QtCore.QObject):
         if r is None:
             return
         if r.kind == "line":
-            self.add("line", x, y, dx, dy, idx=idx)
+            self.add("line", x, y, dx, dy, idx=idx, width=r.width)
             return
         r.item.setPos((x, y), update=False)
         r.item.setSize((dx, dy))
 
+    def set_line_width(self, idx, width):
+        """Width (pixels averaged across the line) of a line ROI; also used for new lines."""
+        width = max(1, int(width))
+        self.line_width = width
+        r = self.rois.get(idx)
+        if r is not None and r.kind == "line" and r.width != width:
+            r.width = width
+            self._moved(r)
+
     def _moved(self, r):
         x, y, dx, dy = r.rect()
         r.label.setPos(x, y)
+        if r.band is not None:
+            length = math.hypot(dx, dy)
+            if r.width > 1 and length > 0:
+                nx, ny = -dy / length * r.width / 2.0, dx / length * r.width / 2.0
+                r.band.setData([x + nx, x + dx + nx, x + dx - nx, x - nx, x + nx],
+                               [y + ny, y + dy + ny, y + dy - ny, y - ny, y + ny])
+            else:
+                r.band.setData([], [])
         self.changed.emit()
 
     # ------------------------------------------------------- measurement
@@ -209,9 +238,9 @@ class RoiManager(QtCore.QObject):
             return sub[mask], (x0, y0, x1, y1), mask
         return sub.ravel(), (x0, y0, x1, y1), None
 
-    def stats_for(self, img, kind, x, y, dx, dy):
+    def stats_for(self, img, kind, x, y, dx, dy, width=1):
         if kind == "line":
-            v = line_profile(img, x, y, x + dx, y + dy)[1]
+            v = line_samples(img, x, y, x + dx, y + dy, width)[1]
         elif kind == "rect":
             x0, y0, x1, y1 = self._bounds(x, y, dx, dy, img.shape)
             v = img[y0:y1, x0:x1]                # a view: no copy of the region
@@ -228,7 +257,7 @@ class RoiManager(QtCore.QObject):
         r = self.rois.get(idx)
         if r is None:
             return None
-        return self.stats_for(img, r.kind, *r.rect())
+        return self.stats_for(img, r.kind, *r.rect(), width=r.width)
 
     def profile(self, img, idx, mode="auto"):
         """Returns (x, y, label) or None.
@@ -238,8 +267,8 @@ class RoiManager(QtCore.QObject):
             return None
         x, y, dx, dy = r.rect()
         if r.kind == "line":
-            d, v = line_profile(img, x, y, x + dx, y + dy)
-            return d, v, tr("ライン")
+            d, v = line_profile(img, x, y, x + dx, y + dy, r.width)
+            return d, v, (tr("ライン") if r.width <= 1 else tr("ライン（幅 {0} 画素の平均）").format(r.width))
         if r.kind == "point":
             vals, b, mask = self.region_values(img, r.kind, x, y, dx, dy)
             if b is None:
@@ -264,15 +293,28 @@ class RoiManager(QtCore.QObject):
         return np.arange(x0, x1), prof, tr("水平積算（列ごとの平均）")
 
 
-def line_profile(img, x0, y0, x1, y1):
+def line_profile(img, x0, y0, x1, y1, width=1):
     """Bilinear-interpolated profile along a line, one sample per pixel length.
+    width > 1: mean of `width` parallel lines one pixel apart, centred on the line.
     Returns (distance, values)."""
+    d, v = line_samples(img, x0, y0, x1, y1, width)
+    return d, (v[0] if v.shape[0] == 1 else v.mean(axis=0))
+
+
+def line_samples(img, x0, y0, x1, y1, width=1):
+    """Samples of a line `width` pixels wide: (distance[n], values[width, n])."""
     length = math.hypot(x1 - x0, y1 - y0)
     n = max(int(round(length)) + 1, 2)
     t = np.linspace(0.0, 1.0, n)
+    width = max(1, int(width))
+    off = np.arange(width) - (width - 1) / 2.0          # offsets across the line
+    if length > 0:
+        nx, ny = -(y1 - y0) / length, (x1 - x0) / length
+    else:
+        nx, ny = 0.0, 1.0
     # pixel centres are at +0.5 in display coordinates
-    xs = x0 + t * (x1 - x0) - 0.5
-    ys = y0 + t * (y1 - y0) - 0.5
+    xs = (x0 + t * (x1 - x0) - 0.5)[None, :] + off[:, None] * nx
+    ys = (y0 + t * (y1 - y0) - 0.5)[None, :] + off[:, None] * ny
     h, w = img.shape
     xs = np.clip(xs, 0, w - 1)
     ys = np.clip(ys, 0, h - 1)

@@ -1,5 +1,17 @@
 # Changelog / 変更履歴
 
+## 1.1.1 — 2026-12-16
+
+- Profile: two cursors that can be dragged; peak and FWHM are taken between them (can be switched off)
+  プロファイル：ドラッグで動かせる 2 本のカーソルを追加。ピークと半値幅はカーソルの間で求める（オフにもできる）
+- Line ROI: the width can be set (“Line width”); the profile is the mean over that width across the line, the area is
+  outlined on the image, and the ROI statistics use it
+  ライン ROI：幅を設定可能に（「ライン幅」）。線に直交する方向にその幅を平均したプロファイルになり、範囲を画像上に
+  枠で表示、ROI 統計もその範囲で計算
+- Fix: the coordinate labels of the cross-hair showed 0 when the cross-hair was switched on, and were not updated by
+  "Back to centre" (the lines themselves were at the right place)
+  修正：十字線の座標表示が、表示した直後は 0 のままで、「中心に戻す」でも更新されなかった（線の位置は正しかった）
+
 ## 1.1.0 — 2026-12-16
 
 - Remote: DCAM properties can be written by name, `CamParamSet(Setup,Dcam2SetupProp_ReadoutSpeed,FAST)` (number or

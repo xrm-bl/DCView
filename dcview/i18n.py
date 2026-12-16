@@ -205,6 +205,19 @@ EN = {
         "Size of one camera pixel (without binning) at the sample. Binning and software binning are applied "
         "automatically. Used for the scale bar and the FWHM in µm",
     "スケールバー": "Scale bar",
+    "2 本のカーソル": "Two cursors",
+    "グラフに 2 本のカーソルを表示します（ドラッグで移動）。ピークと半値幅はカーソルの間だけで求めます":
+        "Shows two cursors in the plot (drag to move). Peak and FWHM are taken only between the cursors",
+    "カーソルを戻す": "Reset cursors",
+    "カーソルをプロファイルの両端の近くに戻します": "Puts the cursors back near the two ends of the profile",
+    "  ｜ カーソル {0:.1f} ～ {1:.1f}（間隔 {2:.1f}）": "  | cursors {0:.1f} to {1:.1f} (distance {2:.1f})",
+    "  半値幅 -（カーソルの間で半値に下がらない）": "  FWHM - (does not fall to half between the cursors)",
+    "ライン幅": "Line width",
+    " 画素": " pixel",
+    "ライン ROI の幅。線に直交する方向にこの画素数を平均してプロファイルにします（1 = 線上の値だけ）。選択中のラインと、これから描くラインに使います":
+        "Width of a line ROI: the profile is the mean of this many pixels across the line (1 = values on the line only). "
+        "Used for the selected line and for lines drawn from now on",
+    "ライン（幅 {0} 画素の平均）": "Line (mean over a width of {0} pixel)",
     "選択中のROI: {0}（{1}）": "Selected ROI: {0} ({1})",
     "数値を入力してください": "Enter a number",
     "値を入力して Enter で反映します。X1・Y1・X2・Y2 はその辺（端点）だけが動き、幅・高さは X1・Y1 を保ったまま X2・Y2 が変わります":

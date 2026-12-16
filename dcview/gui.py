@@ -104,6 +104,7 @@ DEFAULTS = {
     "crosshair_pos": None,          # [x, y] in displayed-image pixels; None = image centre
     "pixel_size_um": 0.0,           # size of one camera pixel at the sample [um]; 0 = not set
     "show_scalebar": False,         # scale bar (needs pixel_size_um)
+    "profile_cursors": True,        # two cursors in the profile plot; peak / FWHM between them
 }
 
 TRIGGERS = [(tr("内部"), "internal"), (tr("外部（エッジ）"), "external_edge"),
@@ -435,17 +436,42 @@ class MainWindow(QtWidgets.QMainWindow):
         b.clicked.connect(self._save_profile)
         h.addWidget(b)
         pl.addLayout(h)
+        h = QtWidgets.QHBoxLayout()
+        self.prof_cur_cb = QtWidgets.QCheckBox(tr("2 本のカーソル"))
+        self.prof_cur_cb.setToolTip(tr("グラフに 2 本のカーソルを表示します（ドラッグで移動）。"
+                                       "ピークと半値幅はカーソルの間だけで求めます"))
+        self.prof_cur_cb.setChecked(bool(self.s.get("profile_cursors", True)))
+        h.addWidget(self.prof_cur_cb)
+        b = QtWidgets.QPushButton(tr("カーソルを戻す"))
+        b.setToolTip(tr("カーソルをプロファイルの両端の近くに戻します"))
+        b.clicked.connect(lambda *_: self._prof_cursor_reset())
+        h.addWidget(b)
         self.prof_peak = QtWidgets.QLabel(tr("ピーク: -"))
         self.prof_peak.setFont(mono)
         self.prof_peak.setToolTip(tr("プロファイルの最大値の位置と値、半値幅（FWHM）。"
                                      "半値はプロファイルの最小値と最大値の中間で、グラフに破線で示します"))
-        pl.addWidget(self.prof_peak)
+        h.addWidget(self.prof_peak, 1)
+        pl.addLayout(h)
         self.prof_plot = pg.PlotWidget()
         self.prof_plot.showGrid(x=True, y=True, alpha=0.3)
         self.prof_plot.setLabel("left", tr("強度"))
         self.prof_curve = self.prof_plot.plot(pen=pg.mkPen("#ffd400", width=1.5))
         self.prof_fwhm = self.prof_plot.plot(
             pen=pg.mkPen("#ff4040", width=2, style=QtCore.Qt.PenStyle.DashLine))
+        # two cursors: peak and FWHM are taken from the part of the profile between them
+        self.prof_cursors = []
+        self._prof_cur_busy = False
+        self._prof_cur_reset = True
+        for n in range(2):
+            ln = pg.InfiniteLine(angle=90, movable=True, pen=pg.mkPen("#00c0ff", width=1),
+                                 hoverPen=pg.mkPen("#00c0ff", width=3), label="{value:.1f}",
+                                 labelOpts=dict(position=0.92 - 0.1 * n, color="#00c0ff", fill=(0, 0, 0, 150)))
+            ln.setZValue(30)
+            ln.setVisible(False)
+            self.prof_plot.addItem(ln, ignoreBounds=True)
+            ln.sigPositionChanged.connect(lambda *_: self._prof_cursor_moved())
+            self.prof_cursors.append(ln)
+        self.prof_cur_cb.toggled.connect(lambda *_: self._prof_cursor_moved())
         pl.addWidget(self.prof_plot)
         lo, hi = (list(self.s.get("profile_y_range") or [0, 4095]) + [0, 4095])[:2]
         self.prof_lo.setValue(float(lo))
@@ -954,6 +980,18 @@ class MainWindow(QtWidgets.QMainWindow):
             eg.addWidget(le, n // 2, (n % 2) * 2 + 1)
             self.roi_edits[key] = le
         gl.addLayout(eg, 4, 0, 1, 3)
+        h = QtWidgets.QHBoxLayout()
+        h.addWidget(QtWidgets.QLabel(tr("ライン幅")))
+        self.roi_line_w = QtWidgets.QSpinBox()
+        self.roi_line_w.setRange(1, 999)
+        self.roi_line_w.setSuffix(tr(" 画素"))
+        self.roi_line_w.setKeyboardTracking(False)
+        self.roi_line_w.setToolTip(tr("ライン ROI の幅。線に直交する方向にこの画素数を平均してプロファイルにします"
+                                      "（1 = 線上の値だけ）。選択中のラインと、これから描くラインに使います"))
+        self.roi_line_w.valueChanged.connect(self._roi_line_width_changed)
+        h.addWidget(self.roi_line_w)
+        h.addStretch(1)
+        gl.addLayout(h, 5, 0, 1, 3)
         v.addWidget(g)
         v.addStretch(1)
         return w
@@ -1160,6 +1198,7 @@ class MainWindow(QtWidgets.QMainWindow):
             show_crosshair=self.cb_cross.isChecked(),
             crosshair_pos=list(self._cross_pos) if self._cross_pos else None,
             pixel_size_um=self.px_size.value(), show_scalebar=self.cb_scalebar.isChecked(),
+            profile_cursors=self.prof_cur_cb.isChecked(),
             last_camera_serial=self.cam.serial,
             language=self.s.get("language", "ja"),
             zone_colors=self.s.get("zone_colors", dict(theme.DEFAULT)),
@@ -1593,9 +1632,13 @@ class MainWindow(QtWidgets.QMainWindow):
             pos = (w / 2.0, h / 2.0)
         self._cross_pos = (float(pos[0]), float(pos[1]))
         for ln, v in ((self.cross_v, pos[0]), (self.cross_h, pos[1])):
-            ln.blockSignals(True)
+            # no blockSignals here: the label follows sigPositionChanged
+            # (sigPositionChangeFinished, which calls _crosshair_moved, is only sent after a drag)
             ln.setValue(v)
-            ln.blockSignals(False)
+            # the label skips its update while the line is hidden, and setValue sends
+            # nothing when the value is unchanged: refresh the text explicitly
+            if ln.isVisible() and getattr(ln, "label", None) is not None:
+                ln.label.valueChanged()
 
     def _crosshair_moved(self):
         self._cross_pos = (float(round(self.cross_v.value())), float(round(self.cross_h.value())))
@@ -1676,15 +1719,69 @@ class MainWindow(QtWidgets.QMainWindow):
             res["fwhm"] = res["right"] - res["left"]
         return res
 
+    def _prof_cursor_reset(self):
+        self._prof_cur_reset = True
+        self._prof_cursor_moved()
+
+    def _prof_cursor_moved(self):
+        if self._prof_cur_busy:
+            return
+        p = getattr(self, "_prof", None)
+        if p:
+            self._update_peak(*p)
+        else:
+            self._update_peak()
+
+    def _prof_cursor_range(self, xs):
+        """Show / place the two cursors for a profile with the positions xs (None: no profile).
+        Returns (low, high), or None when the cursors are off."""
+        on = self.prof_cur_cb.isChecked() and xs is not None and len(xs) >= 2
+        self._prof_cur_busy = True
+        try:
+            for ln in self.prof_cursors:
+                ln.setVisible(on)
+            if not on:
+                return None
+            x0, x1 = float(xs[0]), float(xs[-1])
+            a, b = self.prof_cursors
+            va, vb = a.value(), b.value()
+            away = max(va, vb) < x0 or min(va, vb) > x1     # the profile moved away from both
+            a.setBounds([x0, x1])                  # also brings a cursor outside back in
+            b.setBounds([x0, x1])
+            if self._prof_cur_reset or away:
+                self._prof_cur_reset = False
+                a.setValue(x0 + 0.1 * (x1 - x0))
+                b.setValue(x0 + 0.9 * (x1 - x0))
+            for ln in self.prof_cursors:           # the label is not refreshed while hidden
+                ln.label.valueChanged()
+            return tuple(sorted((a.value(), b.value())))
+        finally:
+            self._prof_cur_busy = False
+
     def _update_peak(self, xs=None, ys=None, sel=None):
+        if xs is not None:
+            # another ROI or another direction has other positions: start from 10 % / 90 % again
+            r = self.roiman.rois.get(sel)
+            key = (sel, r.kind if r is not None else None,
+                   None if r is None or r.kind == "line" else self.prof_mode.currentData())
+            if key != getattr(self, "_prof_cur_key", None):
+                self._prof_cur_key = key
+                self._prof_cur_reset = True
+        rng = self._prof_cursor_range(xs)
+        cur = ""
+        if rng is not None:
+            cur = tr("  ｜ カーソル {0:.1f} ～ {1:.1f}（間隔 {2:.1f}）").format(rng[0], rng[1], rng[1] - rng[0])
+            m = (np.asarray(xs) >= rng[0]) & (np.asarray(xs) <= rng[1])
+            xs, ys = np.asarray(xs)[m], np.asarray(ys)[m]
         pk = self._peak_fwhm(xs, ys) if xs is not None else None
         if pk is None:
-            self.prof_peak.setText(tr("ピーク: -"))
+            self.prof_peak.setText(tr("ピーク: -") + cur)
             self.prof_fwhm.setData([], [])
             return
         t = tr("ピーク: 位置 {0:.1f}  値 {1:.1f}").format(pk["x"], pk["y"])
         if pk["fwhm"] is None:
-            t += tr("  半値幅 -（端まで半値に下がらない）")
+            t += (tr("  半値幅 -（カーソルの間で半値に下がらない）") if rng is not None
+                  else tr("  半値幅 -（端まで半値に下がらない）"))
             self.prof_fwhm.setData([], [])
         else:
             t += tr("  半値幅 {0:.2f} 画素").format(pk["fwhm"])
@@ -1699,7 +1796,11 @@ class MainWindow(QtWidgets.QMainWindow):
                     k = um[1] if self.prof_mode.currentData() == "vertical" else um[0]
                 t += " = " + self._fmt_um(float("%.4g" % (pk["fwhm"] * k)))
             self.prof_fwhm.setData([pk["left"], pk["right"]], [pk["half"], pk["half"]])
-        self.prof_peak.setText(t)
+        self.prof_peak.setText(t + cur)
+
+    def _roi_line_width_changed(self, w):
+        sel = self.roiman.selected
+        self.roiman.set_line_width(sel if sel is not None else -1, w)
 
     def _overlay_factor(self):
         """Image pixels per screen pixel, rounded up (1 at 100 % and above)."""
@@ -2023,6 +2124,11 @@ class MainWindow(QtWidgets.QMainWindow):
         sel = self.roiman.selected
         self.roi_sel_label.setText(tr("選択中のROI: -") if r is None
                                    else tr("選択中のROI: {0}（{1}）").format(sel, TYPE_LABEL[r.kind]))
+        if r is not None and r.kind == "line" and self.roi_line_w.value() != r.width:
+            self.roi_line_w.blockSignals(True)
+            self.roi_line_w.setValue(r.width)
+            self.roi_line_w.blockSignals(False)
+            self.roiman.line_width = r.width
         c = self._roi_coords(r) if r is not None else {}
         for key, le in edits.items():
             le.setEnabled(r is not None and not (r.kind == "point" and key in ("w", "h")))

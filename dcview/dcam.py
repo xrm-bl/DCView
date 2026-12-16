@@ -405,6 +405,19 @@ class DcamCamera:
             out.append(d)
         return out
 
+    def prop_value_texts(self, pid, lo, hi):
+        """{value: name} of a mode property: the values lo..hi that the camera gives a name."""
+        out = {}
+        if self.hdcam is None or lo is None or hi is None:
+            return out
+        for v in range(int(lo), min(int(hi), int(lo) + 255) + 1):
+            tbuf = C.create_string_buffer(64)
+            vt = DCAMPROP_VALUETEXT(C.sizeof(DCAMPROP_VALUETEXT), pid, float(v),
+                                    C.cast(tbuf, C.c_char_p), len(tbuf))
+            if _lib.dcamprop_getvaluetext(self.hdcam, C.byref(vt)) >= 0 and tbuf.value:
+                out[v] = tbuf.value.decode(errors="replace")
+        return out
+
     def set_exposure(self, sec):
         return self.setprop(DCAM_IDPROP_EXPOSURETIME, sec)
 

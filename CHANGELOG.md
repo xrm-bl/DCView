@@ -1,5 +1,16 @@
 # Changelog / 変更履歴
 
+## 1.1.0 — 2026-12-16
+
+- Remote: DCAM properties can be written by name, `CamParamSet(Setup,Dcam2SetupProp_ReadoutSpeed,FAST)` (number or
+  value name; range checked; not for the properties DCView sets from its own controls; not while recording)
+  リモート：DCAM プロパティを名前で書き込み可能に：`CamParamSet(Setup,Dcam2SetupProp_ReadoutSpeed,FAST)`
+  （数値または値の名前。範囲を確認。DCView が操作欄から設定するプロパティと、記録中は不可）
+- Profile: position and value of the peak and its FWHM (also in µm when a pixel size is set), half level drawn in the plot
+  プロファイル：ピークの位置・値と半値幅（FWHM）を表示（画素サイズを設定すると µm も）。半値の位置をグラフに表示
+- Display: cross-hair (lines can be dragged), pixel size setting and scale bar
+  表示：十字線（ドラッグで移動可）、画素サイズの設定、スケールバー
+
 ## 1.0.3 — 2026-12-15
 
 - ROI coordinates are shown as X1, Y1, X2, Y2, width, height (information line and ROI statistics), and can be typed

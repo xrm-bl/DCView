@@ -23,6 +23,7 @@ class DummyCamera:
         self.binning = 1
         self.subarray = None
         self.trigger = "internal"
+        self.readout_speed = 2
         self.nbuf = 0
         self._running = False
         self._count = 0
@@ -119,6 +120,8 @@ class DummyCamera:
             p(0x00200310, "SENSOR TEMPERATURE", self.get_temperature(), unit="°C", typ="real",
               writable=False),
             p(0x00300120, "CONTRAST GAIN", self.get_gain(), lo=0, hi=240, step=1, default=0),
+            p(0x00400110, "READOUT SPEED", self.readout_speed,
+              {1: "SLOW", 2: "FAST"}[self.readout_speed], typ="mode", lo=1, hi=2, default=2),
             p(0x00401110, "BINNING", self.binning, f"{self.binning}x{self.binning}", typ="mode",
               lo=1, hi=2, default=1),
             p(0x00402110, "SUBARRAY HPOS", x, lo=0, hi=W - 2, step=2, default=0),
@@ -132,6 +135,20 @@ class DummyCamera:
             p(0x00420210, "IMAGE WIDTH", iw, writable=False),
             p(0x00420220, "IMAGE HEIGHT", ih, writable=False),
         ]
+
+    def setprop(self, pid, value):
+        """Write a property by id (the few that the simulation knows)."""
+        if pid == 0x00400110:
+            if self._running:
+                raise RuntimeError("READOUT SPEED cannot be changed while capturing")
+            self.readout_speed = 1 if int(value) == 1 else 2
+            return float(self.readout_speed)
+        if pid == 0x00300120:
+            return float(self.set_gain(value))
+        raise RuntimeError(f"property 0x{pid:08X} cannot be written (simulated camera)")
+
+    def prop_value_texts(self, pid, lo, hi):
+        return {1: "SLOW", 2: "FAST"} if pid == 0x00400110 else {}
 
     def get_framerate(self):
         return self._fps()

@@ -424,6 +424,54 @@ class RemoteCommands:
             return str(int(v)) if float(v).is_integer() and abs(v) < 1e15 else f"{v:.10g}"
         return (UNKNOWN, f"unknown DCAM property {label}")
 
+    # Properties DCView sets itself from its own controls. Writing them directly would leave the
+    # window showing something else and the next "apply" would overwrite the value.
+    _DCAM_MANAGED = {0x00100110: "TimingMode", 0x00100120: "TriggerMode", 0x00100220: "TriggerPolarity",
+                     0x001F0110: "Exposure", 0x00300120: "Gain", 0x00470010: "DefectCorrection",
+                     0x00401110: "Binning", 0x00402110: "HOffs", 0x00402120: "HWidth",
+                     0x00402130: "VOffs", 0x00402140: "VWidth", 0x00402150: "ScanMode"}
+
+    def _dcam_prop_value(self, d, text):
+        """Number to write: `text` is a number or the name of a value of a mode property."""
+        t = text.strip()
+        try:
+            v = float(t)
+        except ValueError:
+            v = None
+        if v is not None:
+            if v != v or v in (float("inf"), float("-inf")):
+                raise ValueError(f"bad value {t}")
+            return v
+        try:
+            texts = self.win.cam.prop_value_texts(d["id"], d["min"], d["max"])
+        except Exception:  # noqa: BLE001
+            texts = {}
+        key = self._prop_key(t)
+        for v, vname in texts.items():
+            if self._prop_key(vname) == key:
+                return float(v)
+        raise ValueError(f"unknown value {t} for {d['name']}"
+                         + (" (" + " / ".join(texts.values()) + ")" if texts else ""))
+
+    def _dcam_prop_set(self, label, text):
+        key = self._prop_key(label)
+        for d in self._dcam_props():
+            if self._prop_key(d["name"]) != key:
+                continue
+            if d["id"] in self._DCAM_MANAGED:
+                return (CANNOT, f"{d['name']} is set by DCView: use "
+                                f"CamParamSet(Setup,{self._DCAM_MANAGED[d['id']]},...)")
+            if not d["writable"]:
+                return (CANNOT, f"property {d['name']} is read only")
+            if self.win.is_recording():
+                return (CANNOT, "not possible while a sequence is running")
+            value = self._dcam_prop_value(d, text)
+            if d["min"] is not None and d["max"] is not None and not d["min"] <= value <= d["max"]:
+                raise ValueError(f"{d['name']}: {d['min']:g} to {d['max']:g}")
+            self.win.api_set_dcam_prop(d["id"], value)
+            return None
+        return (UNKNOWN, f"unknown DCAM property {label}")
+
     def camparamslist(self, name, a):
         names = list(self.CAM_PARAMS)
         seen = set()
@@ -478,8 +526,9 @@ class RemoteCommands:
     def camparamset(self, name, a):
         p, v = a[1].lower(), a[2]
         w = self.win
-        if self._DCAM_PROP_RE.match(a[1].strip()):
-            return (CANNOT, "DCAM properties are read only (use CamParamGet)")
+        m = self._DCAM_PROP_RE.match(a[1].strip())
+        if m:
+            return self._dcam_prop_set(m.group(1), v)
         if p in ("exposure", "exposuretime"):
             w.api_set_exposure(parse_time_s(v))
             return None

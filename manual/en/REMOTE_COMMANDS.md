@@ -58,7 +58,7 @@ When reading responses, skip (or handle separately) lines starting with `4,`.
 | Command | Example response | Meaning |
 |---|---|---|
 | `Appinfo(type)` | `0,Appinfo,DCView` | Application name (configurable with setting `remote_appinfo`) |
-| `Appinfo(version)` | `0,Appinfo,DCView 1.0.3` | Version |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.1.0` | Version |
 | `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView folder |
 | `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | Accepted for compatibility (no action) |
 | `Status()` | `0,Status,idle` / `0,Status,busy,Live` | Overall state |
@@ -114,11 +114,11 @@ The location (`Live`, `Acquire`, `AI`, `Setup`, …) is accepted for compatibili
 | `ClearOnStart` | `1` / `0` | Clear on start of integration (0 = add to previous) |
 | `CameraName` / `CameraInfo` | (Get only) | Model / model and serial number |
 
-| `Dcam2SetupProp_name` | (Get only) | Reads a DCAM property by its name; see below |
+| `Dcam2SetupProp_name` | number or name of the value | Reads / writes a DCAM property by its name; see below |
 
 `CamParamsList()` returns the list (the parameters above, followed by the DCAM properties of the camera as `Dcam2SetupProp_…`).
 
-**Reading DCAM properties** (written as in HiPic)
+**Reading and writing DCAM properties** (written as in HiPic)
 
 Every property in the list of the menu “Camera” → “Camera parameters…” can be read by its name.
 
@@ -133,8 +133,26 @@ CamParamGet(Setup,Dcam2SetupProp_TimingReadoutTime)      → 0,CamParamGet,0.033
 - Properties whose values have names (modes) return that name, the others the number. Units are those of the “Unit” column (times in seconds).
 - `DCam3SetupProp_…` and `DCam3AcqProp_…` work in the same way.
 - A property the camera does not have gives code 2. The available names depend on the camera model.
-- Read only: with `CamParamSet` the response is code 7.
 - Reading is possible while recording.
+
+Writing uses `CamParamSet`.
+
+```
+CamParamSet(Setup,Dcam2SetupProp_ReadoutSpeed,1)       → 0,CamParamSet
+CamParamSet(Setup,Dcam2SetupProp_ReadoutSpeed,FAST)    → 0,CamParamSet
+```
+
+- The value is a number or the name of a value (mode properties; column “Meaning” of the list).
+- The camera may round the value: read it back with `CamParamGet`.
+- A value outside the range and an unknown value name give code 10.
+- A property that cannot be written (not writable in the list) gives code 7.
+- **Properties that DCView sets from its own controls cannot be written in this way** (code 7): exposure time, gain,
+  binning, subarray, trigger (source, kind, polarity) and defect correction. Use `Exposure`, `Binning` … of the table
+  above (a direct write would disagree with the window and be overwritten the next time the settings are applied).
+- Not possible while a sequence is recorded (code 7). If the camera refuses the write during live, live is stopped
+  for the write and started again.
+- If a property changes the image size or the bit depth, DCView’s display (e.g. the saturation level) does not follow.
+- Written values are not stored in the DCView settings file; what happens after a power cycle depends on the camera.
 
 Changing trigger, binning or subarray stops and restarts live automatically. Not possible while recording (code 3).
 

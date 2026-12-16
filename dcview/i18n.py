@@ -188,6 +188,23 @@ EN = {
     "ROI {0} {1}  X1={2}  Y1={3}  X2={4}  Y2={5}  幅={6}  高さ={7}":
         "ROI {0} {1}  X1={2}  Y1={3}  X2={4}  Y2={5}  W={6}  H={7}",
     "選択中のROI: -": "Selected ROI: -",
+    "ピーク: -": "Peak: -",
+    "ピーク: 位置 {0:.1f}  値 {1:.1f}": "Peak: position {0:.1f}  value {1:.1f}",
+    "  半値幅 -（端まで半値に下がらない）": "  FWHM - (does not fall to half within the profile)",
+    "  半値幅 {0:.2f} 画素": "  FWHM {0:.2f} pixel",
+    "プロファイルの最大値の位置と値、半値幅（FWHM）。半値はプロファイルの最小値と最大値の中間で、グラフに破線で示します":
+        "Position and value of the maximum of the profile and its full width at half maximum (FWHM). "
+        "The half level is midway between the minimum and the maximum of the profile; it is drawn as a dashed line",
+    "十字線を表示": "Show cross-hair",
+    "線はドラッグで動かせます（位置は線の端の数字、設定に保存）":
+        "Drag the lines to move them (the numbers at the lines are the position; saved in the settings)",
+    "中心に戻す": "Back to centre",
+    "画素サイズ": "Pixel size",
+    "未設定": "not set",
+    "試料位置でのカメラ 1 画素（ビニングなし）の大きさ。ビニングとソフトウェアビニングは自動で掛けます。スケールバーと半値幅の µm 表示に使います":
+        "Size of one camera pixel (without binning) at the sample. Binning and software binning are applied "
+        "automatically. Used for the scale bar and the FWHM in µm",
+    "スケールバー": "Scale bar",
     "選択中のROI: {0}（{1}）": "Selected ROI: {0} ({1})",
     "数値を入力してください": "Enter a number",
     "値を入力して Enter で反映します。X1・Y1・X2・Y2 はその辺（端点）だけが動き、幅・高さは X1・Y1 を保ったまま X2・Y2 が変わります":

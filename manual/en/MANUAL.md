@@ -136,6 +136,19 @@ the display fast). The skipped pixels are not visible, but red and yellow are ju
 coloured if any of its image pixels is marked. Statistics, profiles, the value at the cursor and saved data always
 use all pixels.
 
+### Cross-hair and scale bar (Display / ROI tab)
+
+- **Show cross-hair**: a vertical and a horizontal line over the image, at first at the image centre. Drag a line to
+  move it (each line separately). The number at the end of a line is its position in pixels. “Back to centre” resets
+  them. The position is saved in the settings; if it falls outside the image after a size change, the lines go back
+  to the centre.
+- **Pixel size**: size of one camera pixel (without binning) at the sample, in µm. 0 means “not set”.
+  The factors of the camera binning and the software binning are applied automatically.
+- **Scale bar**: a bar of a round length (at most about a fifth of the visible width) with its length, at the bottom
+  right of the image. It follows the zoom. It is not shown while the pixel size is not set. It uses the horizontal
+  pixel size (with different horizontal / vertical software binning it does not apply to the vertical direction).
+- Cross-hair and scale bar are display only; they are not part of saved data.
+
 ### Background subtraction (“Display / ROI” tab)
 
 Subtracts a background image (e.g. a dark image) from the displayed image: image + offset − background;
@@ -204,6 +217,11 @@ It can be opened during live view and recording.
 - **Profile** tab: profile of the selected ROI.
   Line: values along the line. Rectangle / ellipse: “Horizontal (mean per column)” or “Vertical (mean per row)”.
   “Save profile…” writes HiPic profile format (.prf) or CSV.
+  **Peak and FWHM**: above the plot, the position and value of the maximum of the profile and its full width at half
+  maximum. The half level is midway between the minimum and the maximum of the profile; the width is taken between the
+  linearly interpolated crossings on both sides of the peak and drawn as a red dashed line. With a pixel size set it is
+  also given in µm. “-” if the profile does not fall to the half level inside the ROI. As the minimum is the baseline,
+  take it as a guide when the background is tilted or noisy. Widths of dips are not evaluated.
   **Auto intensity axis**: on (default), the vertical axis follows the data. Off keeps the range shown at that
   moment; Lower / Upper set it as numbers. Zooming or dragging the vertical axis with the mouse also fixes it; the
   “A” button at the bottom left of the plot makes it automatic again. The setting is saved on exit.
@@ -348,6 +366,8 @@ Items not on screen can be edited in this file (edit it while DCView is not runn
 | `soft_bin_h` / `soft_bin_v` | 1 / 1 | Software binning (H, V) |
 | `save_roi_only` | false | Save only the ROI area |
 | `bg_on` / `bg_file` / `bg_offset` | false / empty / 0 | Background subtraction on / off, background image file, offset |
+| `show_crosshair` / `crosshair_pos` | false / centre | Cross-hair on / off and its position |
+| `pixel_size_um` / `show_scalebar` | 0 / false | Pixel size (µm, 0 = not set) and scale bar on / off |
 | `profile_auto_y` / `profile_y_range` | true / [0, 4095] | Profile intensity axis automatic, and its limits when fixed |
 | `remote_appinfo` | `DCView` | Answer of `Appinfo(type)`; `HiPic` for old HiPic-only clients |
 | `remote_scope` / `remote_allowed` | `local` / empty | Remote access scope and allowed IPs |

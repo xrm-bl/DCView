@@ -100,6 +100,10 @@ DEFAULTS = {
     "bg_on": False,                 # background subtraction of the displayed image
     "bg_file": "",                  # background image (TIFF / IMG)
     "bg_offset": 0,                 # constant added during the subtraction
+    "show_crosshair": False,        # cross-hair lines on the image
+    "crosshair_pos": None,          # [x, y] in displayed-image pixels; None = image centre
+    "pixel_size_um": 0.0,           # size of one camera pixel at the sample [um]; 0 = not set
+    "show_scalebar": False,         # scale bar (needs pixel_size_um)
 }
 
 TRIGGERS = [(tr("内部"), "internal"), (tr("外部（エッジ）"), "external_edge"),
@@ -367,6 +371,32 @@ class MainWindow(QtWidgets.QMainWindow):
         self.vb.sigRangeChanged.connect(lambda *_: self._overlay_zoom_changed())
         self.vb.sigResized.connect(lambda *_: self._overlay_zoom_changed())
 
+        # cross-hair (two lines that can be dragged) and scale bar
+        cpen = pg.mkPen("#00ff66", width=1)
+        chover = pg.mkPen("#00ff66", width=3)
+        lab = dict(color="#00ff66", fill=(0, 0, 0, 120))
+        self.cross_v = pg.InfiniteLine(angle=90, movable=True, pen=cpen, hoverPen=chover,
+                                       label="{value:.0f}", labelOpts=dict(position=0.04, **lab))
+        self.cross_h = pg.InfiniteLine(angle=0, movable=True, pen=cpen, hoverPen=chover,
+                                       label="{value:.0f}", labelOpts=dict(position=0.04, **lab))
+        for ln in (self.cross_v, self.cross_h):
+            ln.setZValue(15)
+            ln.setVisible(False)
+            self.vb.addItem(ln, ignoreBounds=True)
+            ln.sigPositionChangeFinished.connect(lambda *_: self._crosshair_moved())
+        pos = self.s.get("crosshair_pos")
+        self._cross_pos = tuple(pos) if isinstance(pos, (list, tuple)) and len(pos) == 2 else None
+        self.scalebar = pg.ScaleBar(size=100, width=4, brush=pg.mkBrush("#ffffff"),
+                                    pen=pg.mkPen("#000000"), suffix="m")
+        self.scalebar.text.setColor("#ffffff")
+        self.scalebar.text.fill = pg.mkBrush(0, 0, 0, 140)
+        self.scalebar.setParentItem(self.vb)
+        self.scalebar.anchor((1, 1), (1, 1), offset=(-24, -30))
+        self.scalebar.setZValue(30)
+        self.scalebar.setVisible(False)
+        self._scalebar_key = None
+        self.vb.sigRangeChanged.connect(lambda *_: self._update_scalebar())
+
         self.roiman = RoiManager(self.vb)
         self.roiman.changed.connect(self._roi_changed)
         self.roiman.selectionChanged.connect(lambda i: self._roi_changed())
@@ -405,10 +435,17 @@ class MainWindow(QtWidgets.QMainWindow):
         b.clicked.connect(self._save_profile)
         h.addWidget(b)
         pl.addLayout(h)
+        self.prof_peak = QtWidgets.QLabel(tr("ピーク: -"))
+        self.prof_peak.setFont(mono)
+        self.prof_peak.setToolTip(tr("プロファイルの最大値の位置と値、半値幅（FWHM）。"
+                                     "半値はプロファイルの最小値と最大値の中間で、グラフに破線で示します"))
+        pl.addWidget(self.prof_peak)
         self.prof_plot = pg.PlotWidget()
         self.prof_plot.showGrid(x=True, y=True, alpha=0.3)
         self.prof_plot.setLabel("left", tr("強度"))
         self.prof_curve = self.prof_plot.plot(pen=pg.mkPen("#ffd400", width=1.5))
+        self.prof_fwhm = self.prof_plot.plot(
+            pen=pg.mkPen("#ff4040", width=2, style=QtCore.Qt.PenStyle.DashLine))
         pl.addWidget(self.prof_plot)
         lo, hi = (list(self.s.get("profile_y_range") or [0, 4095]) + [0, 4095])[:2]
         self.prof_lo.setValue(float(lo))
@@ -818,6 +855,35 @@ class MainWindow(QtWidgets.QMainWindow):
         self.show_over.setChecked(True)
         self.show_over.toggled.connect(lambda *_: self._draw_overlays())
         gv.addWidget(self.show_over)
+        h = QtWidgets.QHBoxLayout()
+        self.cb_cross = QtWidgets.QCheckBox(tr("十字線を表示"))
+        self.cb_cross.setToolTip(tr("線はドラッグで動かせます（位置は線の端の数字、設定に保存）"))
+        self.cb_cross.setChecked(bool(self.s["show_crosshair"]))
+        self.cb_cross.toggled.connect(lambda *_: self._crosshair_toggled())
+        h.addWidget(self.cb_cross)
+        b = QtWidgets.QPushButton(tr("中心に戻す"))
+        b.clicked.connect(lambda *_: self._crosshair_place(reset=True))
+        h.addWidget(b)
+        gv.addLayout(h)
+        h = QtWidgets.QHBoxLayout()
+        h.addWidget(QtWidgets.QLabel(tr("画素サイズ")))
+        self.px_size = QtWidgets.QDoubleSpinBox()
+        self.px_size.setRange(0, 100000)
+        self.px_size.setDecimals(4)
+        self.px_size.setSuffix(" µm")
+        self.px_size.setSpecialValueText(tr("未設定"))
+        self.px_size.setKeyboardTracking(False)
+        self.px_size.setToolTip(tr("試料位置でのカメラ 1 画素（ビニングなし）の大きさ。ビニングとソフトウェアビニングは"
+                                   "自動で掛けます。スケールバーと半値幅の µm 表示に使います"))
+        self.px_size.setValue(float(self.s.get("pixel_size_um") or 0))
+        self.px_size.valueChanged.connect(lambda *_: self._pixel_size_changed())
+        h.addWidget(self.px_size, stretch=1)
+        self.cb_scalebar = QtWidgets.QCheckBox(tr("スケールバー"))
+        self.cb_scalebar.setChecked(bool(self.s["show_scalebar"]))
+        self.cb_scalebar.toggled.connect(lambda *_: self._update_scalebar())
+        h.addWidget(self.cb_scalebar)
+        gv.addLayout(h)
+        self._crosshair_toggled()
         v.addWidget(g)
 
         g = QtWidgets.QGroupBox(tr("バックグラウンド減算（表示）"))
@@ -1091,6 +1157,9 @@ class MainWindow(QtWidgets.QMainWindow):
             remote_allowed=self.remote_allowed.text(),
             bg_on=self.bg_on.isChecked(), bg_file=self.bg.path if self.bg is not None else "",
             bg_offset=self.bg_offset.value(),
+            show_crosshair=self.cb_cross.isChecked(),
+            crosshair_pos=list(self._cross_pos) if self._cross_pos else None,
+            pixel_size_um=self.px_size.value(), show_scalebar=self.cb_scalebar.isChecked(),
             last_camera_serial=self.cam.serial,
             language=self.s.get("language", "ja"),
             zone_colors=self.s.get("zone_colors", dict(theme.DEFAULT)),
@@ -1355,6 +1424,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.lbl_shape.setText(f"{img.shape[1]} × {img.shape[0]}")
             self._update_histogram()
         self._draw_overlays()
+        if first:
+            self._crosshair_place()
+        self._update_scalebar()
         self._update_cursor()
         now = time.perf_counter()
         if first or now - getattr(self, "_last_prof", 0) > 0.1:     # profile ≤ 10 Hz
@@ -1500,6 +1572,134 @@ class MainWindow(QtWidgets.QMainWindow):
             if m is None:
                 m = img >= self.sat_level
         self._set_overlay(self.sat_item, m, self._sat_lut, f)
+
+    # ---------------------------------------------------------------- cross-hair / scale bar
+    def _crosshair_toggled(self):
+        on = self.cb_cross.isChecked()
+        for ln in (self.cross_v, self.cross_h):
+            ln.setVisible(on)
+        if on:
+            self._crosshair_place()
+
+    def _crosshair_place(self, reset=False):
+        """Put the lines at the stored position; at the image centre if there is none, if it is
+        outside the image, or on request."""
+        img = getattr(self, "disp_img", None)
+        if img is None:
+            return
+        h, w = img.shape
+        pos = None if reset else self._cross_pos
+        if not pos or not (0 <= pos[0] <= w and 0 <= pos[1] <= h):
+            pos = (w / 2.0, h / 2.0)
+        self._cross_pos = (float(pos[0]), float(pos[1]))
+        for ln, v in ((self.cross_v, pos[0]), (self.cross_h, pos[1])):
+            ln.blockSignals(True)
+            ln.setValue(v)
+            ln.blockSignals(False)
+
+    def _crosshair_moved(self):
+        self._cross_pos = (float(round(self.cross_v.value())), float(round(self.cross_h.value())))
+        self._crosshair_place()
+
+    def _pixel_um(self):
+        """(horizontal, vertical) size of one displayed pixel in um, or None if not set."""
+        p = self.px_size.value() if hasattr(self, "px_size") else 0
+        if p <= 0:
+            return None
+        b = self.binning.currentData() or 1
+        ux, uy = p * b * self.sbin_h.currentData(), p * b * self.sbin_v.currentData()
+        return (uy, ux) if self.rotation in (90, 270) else (ux, uy)
+
+    @staticmethod
+    def _fmt_um(v):
+        if v >= 1000:
+            return f"{v / 1000:g} mm"
+        if v >= 1:
+            return f"{v:g} µm"
+        return f"{v * 1000:g} nm"
+
+    def _pixel_size_changed(self):
+        self._update_scalebar()
+        self._update_profile()
+
+    def _update_scalebar(self):
+        """Scale bar at the bottom right: a round length of about a fifth of the visible width
+        (horizontal pixel size)."""
+        if not hasattr(self, "cb_scalebar"):
+            return
+        um = self._pixel_um()
+        (x0, x1), _ = self.vb.viewRange()
+        show = self.cb_scalebar.isChecked() and um is not None and x1 > x0
+        if show:
+            target = (x1 - x0) * um[0] * 0.2
+            e = 10.0 ** np.floor(np.log10(target))
+            nice = max(m * e for m in (1, 2, 5) if m * e <= target * (1 + 1e-9))
+            key = (nice, um[0])
+            if key != self._scalebar_key:
+                self._scalebar_key = key
+                self.scalebar.size = nice / um[0]
+                self.scalebar.text.setText(self._fmt_um(nice))
+            self.scalebar.updateBar()
+        self.scalebar.setVisible(show)
+
+    # ---------------------------------------------------------------- profile peak / FWHM
+    @staticmethod
+    def _peak_fwhm(xs, ys):
+        """Peak of a profile: dict(x, y, half, left, right, fwhm) or None.
+        The half level is midway between the smallest and the largest value; left / right are
+        the positions (linear interpolation) where the profile crosses it on each side of the
+        peak. fwhm is None when one side does not come down to the half level."""
+        xs = np.asarray(xs, dtype=np.float64)
+        ys = np.asarray(ys, dtype=np.float64)
+        ok = np.isfinite(ys)
+        if ok.sum() < 3:
+            return None
+        base = float(ys[ok].min())
+        i = int(np.nanargmax(ys))
+        top = float(ys[i])
+        if top <= base:
+            return None
+        half = (top + base) / 2.0
+        below = ~(ys >= half)                   # also True at NaN
+        res = dict(x=float(xs[i]), y=top, half=half, left=None, right=None, fwhm=None)
+        lo = np.flatnonzero(below[:i])
+        hi = np.flatnonzero(below[i + 1:])
+        if lo.size:
+            a = int(lo[-1])
+            if np.isfinite(ys[a]):
+                res["left"] = float(xs[a] + (half - ys[a]) / (ys[a + 1] - ys[a]) * (xs[a + 1] - xs[a]))
+        if hi.size:
+            b = i + 1 + int(hi[0])
+            if np.isfinite(ys[b]):
+                res["right"] = float(xs[b] - (half - ys[b]) / (ys[b - 1] - ys[b]) * (xs[b] - xs[b - 1]))
+        if res["left"] is not None and res["right"] is not None:
+            res["fwhm"] = res["right"] - res["left"]
+        return res
+
+    def _update_peak(self, xs=None, ys=None, sel=None):
+        pk = self._peak_fwhm(xs, ys) if xs is not None else None
+        if pk is None:
+            self.prof_peak.setText(tr("ピーク: -"))
+            self.prof_fwhm.setData([], [])
+            return
+        t = tr("ピーク: 位置 {0:.1f}  値 {1:.1f}").format(pk["x"], pk["y"])
+        if pk["fwhm"] is None:
+            t += tr("  半値幅 -（端まで半値に下がらない）")
+            self.prof_fwhm.setData([], [])
+        else:
+            t += tr("  半値幅 {0:.2f} 画素").format(pk["fwhm"])
+            um = self._pixel_um()
+            r = self.roiman.rois.get(sel)
+            if um is not None and r is not None:
+                if r.kind == "line":
+                    _, _, dx, dy = r.rect()
+                    length = float(np.hypot(dx, dy))
+                    k = float(np.hypot(dx * um[0], dy * um[1])) / length if length > 0 else um[0]
+                else:
+                    k = um[1] if self.prof_mode.currentData() == "vertical" else um[0]
+                t += " = " + self._fmt_um(float("%.4g" % (pk["fwhm"] * k)))
+            self.prof_fwhm.setData([pk["left"], pk["right"]], [pk["half"], pk["half"]])
+        self.prof_peak.setText(t)
 
     def _overlay_factor(self):
         """Image pixels per screen pixel, rounded up (1 at 100 % and above)."""
@@ -1940,15 +2140,18 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.disp_img is None or sel is None or sel not in self.roiman.rois:
             self.prof_curve.setData([], [])
             self._prof = None
+            self._update_peak()
             return
         res = self.roiman.profile(self.disp_img, sel, self.prof_mode.currentData())
         if res is None:
             self.prof_curve.setData([], [])
             self._prof = None
+            self._update_peak()
             return
         xs, ys, label = res
         self._prof = (xs, ys, sel)
         self.prof_curve.setData(xs, np.nan_to_num(ys))
+        self._update_peak(xs, ys, sel)
         col = QtGui.QColor(COLORS[sel % len(COLORS)])
         if getattr(self, "_prof_light", False):
             col = col.darker(170)            # ROI colours are bright; darken them on pale backgrounds
@@ -2583,6 +2786,22 @@ class MainWindow(QtWidgets.QMainWindow):
         err = self._apply_camera_settings()
         if err:
             raise RuntimeError(err)
+
+    def api_set_dcam_prop(self, pid, value):
+        """Write a DCAM property by id (remote). Many properties cannot be written while the
+        camera captures: if the camera refuses during live, live is stopped for the write."""
+        if self.is_recording():
+            raise RuntimeError("sequence running")
+        try:
+            return self.cam.setprop(pid, value)
+        except Exception:  # noqa: BLE001
+            if not self.is_live():
+                raise
+        self._stop_live()
+        try:
+            return self.cam.setprop(pid, value)
+        finally:
+            self._start_live()
 
     def api_set_binning(self, b):
         self.binning.setCurrentIndex(self.binning.findData(b))

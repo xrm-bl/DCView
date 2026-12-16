@@ -59,7 +59,7 @@ DCView は HiPic の RemoteEx と同じ方式の TCP コマンドで外部から
 | コマンド | 応答の例 | 内容 |
 |---|---|---|
 | `Appinfo(type)` | `0,Appinfo,DCView` | アプリ名（設定 `remote_appinfo` で変更可） |
-| `Appinfo(version)` | `0,Appinfo,DCView 1.0.3` | バージョン |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.1.0` | バージョン |
 | `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView のフォルダ |
 | `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | 互換のため受け付けます（何もしません） |
 | `Status()` | `0,Status,idle` / `0,Status,busy,Live` | 全体の状態 |
@@ -115,11 +115,11 @@ DCView は HiPic の RemoteEx と同じ方式の TCP コマンドで外部から
 | `ClearOnStart` | `1` / `0` | 積算開始時にクリア（0 で前回に足し込み） |
 | `CameraName` / `CameraInfo` | （Get のみ） | 型名／型名とシリアル番号 |
 
-| `Dcam2SetupProp_名前` | （Get のみ） | DCAM のプロパティを名前で読みます。下の説明を参照 |
+| `Dcam2SetupProp_名前` | 数値または値の名前 | DCAM のプロパティを名前で読み書きします。下の説明を参照 |
 
 `CamParamsList()` で一覧を返します（上の表の項目に続けて、カメラが持つ DCAM プロパティが `Dcam2SetupProp_…` の形で並びます）。
 
-**DCAM プロパティの読み出し**（HiPic と同じ書き方）
+**DCAM プロパティの読み書き**（HiPic と同じ書き方）
 
 メニュー「カメラ」→「カメラパラメータ…」の一覧にあるプロパティは、どれも名前で読めます。
 
@@ -133,8 +133,25 @@ CamParamGet(Setup,Dcam2SetupProp_TimingReadoutTime)      → 0,CamParamGet,0.033
 - 値に名前があるプロパティ（モードなど）はその名前を、それ以外は数値を返します。単位は一覧の「単位」欄のとおりです（時間は秒）。
 - `DCam3SetupProp_…`、`DCam3AcqProp_…` と書いても同じです。
 - カメラにないプロパティはコード 2 になります。使える名前はカメラの機種で変わります。
-- 読み出し専用です。`CamParamSet` で指定するとコード 7 になります。
 - 撮影中も読めます。
+
+書き込みは `CamParamSet` で行います。
+
+```
+CamParamSet(Setup,Dcam2SetupProp_ReadoutSpeed,1)       → 0,CamParamSet
+CamParamSet(Setup,Dcam2SetupProp_ReadoutSpeed,FAST)    → 0,CamParamSet
+```
+
+- 値は数値か、値の名前（モードのプロパティ。一覧の「値の意味」欄）で指定します。
+- カメラが値を丸めることがあります。実際の値は `CamParamGet` で読み直してください。
+- 範囲外の値と、知らない値の名前はコード 10 になります。
+- 書き込めないプロパティ（一覧で書き込み不可のもの）はコード 7 になります。
+- **DCView が自分の操作欄から設定しているプロパティは、この方法では書けません**（コード 7）。露光時間、ゲイン、ビニング、サブアレイ、
+  トリガー（ソース・種類・極性）、欠陥補正です。上の表の `Exposure`、`Binning` などを使ってください
+  （直接書くと画面の表示と食い違い、次に設定を適用したとき上書きされるため）。
+- 連続撮影（記録）中は書けません（コード 7）。ライブ中にカメラが書き込みを断ったときは、ライブを一度止めて書き込み、ライブを再開します。
+- 画像の大きさやビット数が変わるプロパティを書いた場合、DCView の表示（飽和値など）は自動では追従しません。
+- 書いた値は DCView の設定ファイルには保存されません。カメラの電源を入れ直したときの扱いはカメラによります。
 
 トリガー・ビニング・サブアレイを変えると、ライブ中なら自動で止めて再開します。撮影中は変更できません（コード 3）。
 

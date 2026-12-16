@@ -1,5 +1,12 @@
 # Changelog / 変更履歴
 
+## 1.2.1 — 2026-12-16
+
+- Remote: `ImgCentroidGet(current[,threshold])` returns the centre of gravity of the displayed image
+  (`x,y,sum of weights,pixels used`); also `centroid` as a type of `ImgAnalyze` and `ImgRoiAnalyze`
+  リモート：`ImgCentroidGet(current[,しきい値])` で表示中の画像の重心を返す（`x,y,重みの合計,使った画素数`）。
+  `ImgAnalyze`・`ImgRoiAnalyze` の種類にも `centroid` を追加
+
 ## 1.2.0 — 2026-12-16
 
 - Point ROI (“Point” button, click on the image): drawn as a cross of constant size on the screen; the value of the

@@ -356,6 +356,31 @@ class RoiManager(QtCore.QObject):
         return np.arange(x0, x1), prof, tr("水平積算（列ごとの平均）")
 
 
+def centroid(sub, mask=None, threshold=0.0):
+    """Intensity-weighted centre of `sub`: (cx, cy, total weight, pixels used), or None when no
+    pixel has a weight. Weight of a pixel = value - threshold, 0 when that is not positive
+    (and outside `mask`). cx, cy are pixel indices inside `sub` (0 = centre of the first pixel)."""
+    if sub.size == 0:
+        return None
+    if threshold == 0 and mask is None and sub.dtype.kind == "u":
+        w = sub                                    # nothing to subtract or clip: no copy
+        n = int(np.count_nonzero(sub))
+    else:
+        w = sub.astype(np.float64) - float(threshold)
+        np.maximum(w, 0, out=w)
+        if mask is not None:
+            w[~mask] = 0
+        n = int(np.count_nonzero(w))
+    col = w.sum(axis=0, dtype=np.float64)
+    row = w.sum(axis=1, dtype=np.float64)
+    total = float(col.sum())
+    if n == 0 or not total > 0:
+        return None
+    cx = float(np.dot(col, np.arange(col.size)) / total)
+    cy = float(np.dot(row, np.arange(row.size)) / total)
+    return cx, cy, total, n
+
+
 def line_profile(img, x0, y0, x1, y1, width=1):
     """Bilinear-interpolated profile along a line, one sample per pixel length.
     width > 1: mean of `width` parallel lines one pixel apart, centred on the line.

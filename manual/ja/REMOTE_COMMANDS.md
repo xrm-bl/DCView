@@ -59,7 +59,7 @@ DCView は HiPic の RemoteEx と同じ方式の TCP コマンドで外部から
 | コマンド | 応答の例 | 内容 |
 |---|---|---|
 | `Appinfo(type)` | `0,Appinfo,DCView` | アプリ名（設定 `remote_appinfo` で変更可） |
-| `Appinfo(version)` | `0,Appinfo,DCView 1.2.0` | バージョン |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.2.1` | バージョン |
 | `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView のフォルダ |
 | `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | 互換のため受け付けます（何もしません） |
 | `Status()` | `0,Status,idle` / `0,Status,busy,Live` | 全体の状態 |
@@ -196,6 +196,7 @@ CamParamSet(Setup,Dcam2SetupProp_ReadoutSpeed,FAST)    → 0,CamParamSet
 | `ImgRoiListGet(current)` | ROI の個数と番号：`0,ImgRoiListGet,3,0,1,4`（3 個、番号 0・1・4）。無いときは `0,ImgRoiListGet,0`（DCView の拡張） |
 | `ImgRoiAnalyze(current,番号,種類)` | 既にある ROI の統計（画面の ROI統計と同じ値。DCView の拡張）。種類：`mean` `sd` `count`（合計） `min` `max` → `値,画素数`、`maxpos` → `最大値,画素数,x,y`（ラインは不可）、`all` → `平均,SD,最小,最大,合計,画素数`。ポイントはその画素の値（画素数 1）、ラインはライン幅の範囲。番号は `selected` も可。ROI が無い・画像の外のときはコード 10 |
 | `ImgAnalyze(current,種類,形,x,y,dx,dy)` | 範囲内の解析。種類：`mean` `sd` `count`（合計） `min` `max` → `値,画素数`、`maxpos` → `最大値,画素数,x,y`。形：`0` 矩形、`1` 楕円 |
+| `ImgCentroidGet(current)` / `ImgCentroidGet(current,しきい値)` | 表示中の画像全体の重心（強度で重みを付けた中心。DCView の拡張）：`0,ImgCentroidGet,x,y,重みの合計,使った画素数`。x・y は画素の番号で、小数 3 桁（画素の中心が整数。`ImgDataPointIntensityGet` や `maxpos` と同じ数え方）。しきい値（省略時 0）を指定すると、各画素の重みは「値 − しきい値」で、しきい値以下の画素は使いません。**背景があると重心は画像の中央へ引かれる** ので、背景より少し高いしきい値を指定してください。重みのある画素が無いときはコード 9。範囲を限るには `ImgAnalyze(current,centroid,形,x,y,dx,dy[,しきい値])`、既にある ROI には `ImgRoiAnalyze(current,番号,centroid[,しきい値])`（矩形・楕円・ポイント。ラインは不可） |
 | `LutSetAuto()` | 自動コントラスト（1 回） |
 | `DispParamSet(Rotation,90)` / `DispParamSet(FlipH,1)` / `DispParamSet(FlipV,0)` / `DispParamGet(…)` | 画像の向き（DCView の拡張。保存にも適用） |
 | `DispParamSet(ShowRoi,0)` / `DispParamSet(ShowRoi,1)` / `DispParamGet(ShowRoi)` | 画像上の ROI を隠す・表示する（DCView の拡張）。隠していても ROI の作成・読み出し・統計はできます。リモートで ROI を作っても表示・非表示は変わりません |

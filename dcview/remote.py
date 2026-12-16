@@ -22,7 +22,7 @@ import threading
 
 from pyqtgraph.Qt import QtCore
 
-from .roi import HIPIC_TYPE, TYPE_FROM_HIPIC
+from .roi import HIPIC_TYPE, TYPE_FROM_HIPIC, centroid
 
 OK, SYNTAX, UNKNOWN, NOTPOSSIBLE, MISSING, CANNOT, EXECERR, NODATA, RANGE = 0, 1, 2, 3, 6, 7, 8, 9, 10
 
@@ -266,6 +266,7 @@ class RemoteCommands:
             "imgsave": self.imgsave, "imgdataget": self.imgdataget,
             "imgroiget": self.imgroiget, "imgroiset": self.imgroiset,
             "imgroilistget": self.imgroilistget, "imgroianalyze": self.imgroianalyze,
+            "imgcentroidget": self.imgcentroidget,
             "imgroiselectedroiget": self.imgroiselget, "imgroiselectedroiset": self.imgroiselset,
             "imganalyze": self.imganalyze, "imgdatapointintensityget": self.imgpoint,
             "lutsetauto": self.lutsetauto,
@@ -783,7 +784,32 @@ class RemoteCommands:
         img = self.win.current_image()
         if img is None:
             return (CANNOT, "no image")
-        return self._analyze(img, typ, a[2], r.kind, *r.rect(), width=r.width)
+        return self._analyze(img, typ, a[2], r.kind, *r.rect(), width=r.width,
+                             threshold=a[3] if len(a) > 3 else None)
+
+    @staticmethod
+    def _threshold(v):
+        if v is None or str(v).strip() == "":
+            return 0.0
+        t = float(v)
+        if not math.isfinite(t):
+            raise ValueError("bad threshold")
+        return t
+
+    @staticmethod
+    def _centroid_text(sub, mask, threshold, x0, y0):
+        c = centroid(sub, mask, threshold)
+        if c is None:
+            return (NODATA, "no intensity above the threshold")
+        return f"{x0 + c[0]:.3f},{y0 + c[1]:.3f},{c[2]:.10g},{c[3]}"
+
+    def imgcentroidget(self, name, a):
+        """Centre of gravity of the displayed image: ImgCentroidGet(current[,threshold])."""
+        thr = self._threshold(a[1] if len(a) > 1 else None)
+        img = self.win.current_image()
+        if img is None:
+            return (CANNOT, "no image")
+        return self._centroid_text(img, None, thr, 0, 0)
 
     def imgroiset(self, name, a):
         rm = self.win.roiman
@@ -833,12 +859,19 @@ class RemoteCommands:
         if img is None:
             return (CANNOT, "no image")
         kind = "ellipse" if roitype == 1 else "rect"
-        return self._analyze(img, typ, a[1], kind, x, y, dx, dy)
+        return self._analyze(img, typ, a[1], kind, x, y, dx, dy, threshold=a[7] if len(a) > 7 else None)
 
-    def _analyze(self, img, typ, typ_text, kind, x, y, dx, dy, width=1):
+    def _analyze(self, img, typ, typ_text, kind, x, y, dx, dy, width=1, threshold=None):
         st = self.win.roiman.stats_for(img, kind, x, y, dx, dy, width=width)
         if st is None:
             raise ValueError("empty ROI")
+        if typ == "centroid":
+            if kind == "line":
+                return (CANNOT, "centroid is not available for a line ROI")
+            thr = self._threshold(threshold)
+            vals, b, mask = self.win.roiman.region_values(img, kind, x, y, dx, dy)
+            x0, y0, x1, y1 = b
+            return self._centroid_text(img[y0:y1, x0:x1], mask, thr, x0, y0)
         if typ == "all":
             return ",".join(f"{st[k]:.10g}" for k in ("mean", "sd", "min", "max", "sum")) + f",{st['n']}"
         if typ == "maxpos":

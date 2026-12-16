@@ -58,7 +58,7 @@ When reading responses, skip (or handle separately) lines starting with `4,`.
 | Command | Example response | Meaning |
 |---|---|---|
 | `Appinfo(type)` | `0,Appinfo,DCView` | Application name (configurable with setting `remote_appinfo`) |
-| `Appinfo(version)` | `0,Appinfo,DCView 1.2.0` | Version |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.2.1` | Version |
 | `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView folder |
 | `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | Accepted for compatibility (no action) |
 | `Status()` | `0,Status,idle` / `0,Status,busy,Live` | Overall state |
@@ -197,6 +197,7 @@ All coordinates are those of the displayed (= saved) image, after rotation / fli
 | `ImgRoiListGet(current)` | Number of ROIs and their indices: `0,ImgRoiListGet,3,0,1,4` (3 ROIs: 0, 1, 4); `0,ImgRoiListGet,0` when there is none (DCView extension) |
 | `ImgRoiAnalyze(current,index,type)` | Statistics of an existing ROI (the values of the ROI statistics tab; DCView extension). Type: `mean` `sd` `count` (sum) `min` `max` → `value,pixels`; `maxpos` → `max,pixels,x,y` (not for a line); `all` → `mean,sd,min,max,sum,pixels`. A point gives the value of its pixel (1 pixel), a line the area of its line width. Index may be `selected`. Code 10 if the ROI does not exist or lies outside the image |
 | `ImgAnalyze(current,type,shape,x,y,dx,dy)` | Analysis in an area. Type: `mean` `sd` `count` (sum) `min` `max` → `value,pixels`; `maxpos` → `max,pixels,x,y`. Shape: `0` rectangle, `1` ellipse |
+| `ImgCentroidGet(current)` / `ImgCentroidGet(current,threshold)` | Centre of gravity of the whole displayed image (intensity-weighted centre; DCView extension): `0,ImgCentroidGet,x,y,sum of weights,pixels used`. x, y are pixel indices with 3 decimals (the centre of a pixel is a whole number, as for `ImgDataPointIntensityGet` and `maxpos`). With a threshold (default 0) the weight of a pixel is “value − threshold” and pixels at or below it are not used. **A background pulls the centre towards the middle of the image**: give a threshold a little above the background. Code 9 if no pixel has a weight. For an area use `ImgAnalyze(current,centroid,shape,x,y,dx,dy[,threshold])`, for an existing ROI `ImgRoiAnalyze(current,index,centroid[,threshold])` (rectangle, ellipse, point; not a line) |
 | `LutSetAuto()` | Auto contrast (once) |
 | `DispParamSet(Rotation,90)` / `DispParamSet(FlipH,1)` / `DispParamSet(FlipV,0)` / `DispParamGet(…)` | Image orientation (DCView extension; also applied to saving) |
 | `DispParamSet(ShowRoi,0)` / `DispParamSet(ShowRoi,1)` / `DispParamGet(ShowRoi)` | Hide / show the ROIs on the image (DCView extension). Hidden ROIs can still be created, read and analysed. Creating an ROI by remote does not change this setting |

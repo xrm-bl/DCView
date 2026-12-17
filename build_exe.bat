@@ -24,6 +24,10 @@ py -m PyInstaller %COMMON% --console --name remote_client ^
     --distpath "%WORK%\client" remote_client.py || goto :error
 copy /y "%WORK%\client\remote_client\remote_client.exe" dist\DCView\ >nul
 xcopy /y /e /i /d "%WORK%\client\remote_client\_internal" dist\DCView\_internal >nul
+py -m PyInstaller %COMMON% --console --name remote_his_series ^
+    --distpath "%WORK%\client" remote_his_series.py || goto :error
+copy /y "%WORK%\client\remote_his_series\remote_his_series.exe" dist\DCView\ >nul
+xcopy /y /e /i /d "%WORK%\client\remote_his_series\_internal" dist\DCView\_internal >nul
 copy /y LICENSE dist\DCView\ >nul
 copy /y README.md dist\DCView\ >nul
 copy /y README.en.md dist\DCView\ >nul

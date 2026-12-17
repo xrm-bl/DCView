@@ -44,6 +44,7 @@ py main.py --dummy     (try without a camera)
 | `main.py` / `DCView.bat` | Start |
 | `test_dcam.py` | Camera check without GUI |
 | `remote_client.py` | Interactive client for trying remote commands |
+| `remote_his_series.py` | Remote-command example: records several HIS files in a row |
 | `build_exe.bat` | Build the exe version (PyInstaller) |
 | `dcview/dcam.py` | ctypes wrapper for DCAM-API |
 | `dcview/acquisition.py` | Acquisition thread |

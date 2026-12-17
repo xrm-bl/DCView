@@ -58,7 +58,7 @@ When reading responses, skip (or handle separately) lines starting with `4,`.
 | Command | Example response | Meaning |
 |---|---|---|
 | `Appinfo(type)` | `0,Appinfo,DCView` | Application name (configurable with setting `remote_appinfo`) |
-| `Appinfo(version)` | `0,Appinfo,DCView 1.2.1` | Version |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.2.2` | Version |
 | `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView folder |
 | `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | Accepted for compatibility (no action) |
 | `Status()` | `0,Status,idle` / `0,Status,busy,Live` | Overall state |
@@ -300,6 +300,38 @@ import time
 while cam.cmd("SeqStatus()")[0] != "idle":
     time.sleep(0.2)
 ```
+
+### 7.1 Script for recording several HIS files in a row (remote_his_series.py)
+
+The bundled `remote_his_series.py` repeats the following for each file (Python standard library only; exe version: `remote_his_series.exe`).
+
+1. Set the storage to HIS and set the file name
+2. Switch to the internal trigger and wait (default 10 s)
+3. Switch to the external trigger and wait (default 10 s)
+4. Start recording (`SeqStart`; waits until the camera is waiting for triggers)
+5. End of recording (when `--frames` frames are reached, or stopped after `--duration` seconds)
+
+```
+py remote_his_series.py D:\data\scan --count 5 --frames 1800
+      -> D:\data\scan001.his ... scan005.his (1800 frames each)
+py remote_his_series.py D:\data\scan --count 3 --start 10 --duration 30
+      -> scan010.his ... scan012.his (stopped 30 s after the start)
+py remote_his_series.py --files D:\data\a.his D:\data\b.his --frames 100
+      -> file names given one by one
+```
+
+| Option | Meaning |
+|---|---|
+| `--count` `--start` `--digits` | Number of files, first number, digits of the number (default 1, 1, 3) |
+| `--files` | File names one by one (`.his` may be omitted) |
+| `--frames` | Frames per file; the recording ends by itself |
+| `--duration` | Stop this many seconds after the start (with `--frames`, whichever comes first) |
+| `--wait-internal` `--wait-external` | Wait after switching to the internal / external trigger [s] |
+| `--timeout` | With `--frames` only: stop and exit with an error if not finished in this many seconds (0 = wait forever) |
+| `--keep-external` | Do not switch back to the internal trigger at the end |
+| `--host` `--port` | Where to connect (default 127.0.0.1, 1001) |
+
+If a file of the same name already exists, `SeqStart` returns code 7 and the script ends there. Ctrl+C stops the recording and exits.
 
 ## 8. Notes
 

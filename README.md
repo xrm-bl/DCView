@@ -44,6 +44,7 @@ py main.py --dummy     （カメラなしで試す）
 | `main.py` / `DCView.bat` | 起動 |
 | `test_dcam.py` | 画面なしでのカメラ確認 |
 | `remote_client.py` | リモートコマンドを試す対話式クライアント |
+| `remote_his_series.py` | リモートコマンドの使用例：ファイル名を変えながら HIS を続けて記録 |
 | `build_exe.bat` | exe 版（PyInstaller）を作る |
 | `dcview/dcam.py` | DCAM-API の ctypes ラッパー |
 | `dcview/acquisition.py` | 取得スレッド |

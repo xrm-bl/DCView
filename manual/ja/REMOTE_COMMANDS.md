@@ -59,7 +59,7 @@ DCView は HiPic の RemoteEx と同じ方式の TCP コマンドで外部から
 | コマンド | 応答の例 | 内容 |
 |---|---|---|
 | `Appinfo(type)` | `0,Appinfo,DCView` | アプリ名（設定 `remote_appinfo` で変更可） |
-| `Appinfo(version)` | `0,Appinfo,DCView 1.2.1` | バージョン |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.2.2` | バージョン |
 | `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView のフォルダ |
 | `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | 互換のため受け付けます（何もしません） |
 | `Status()` | `0,Status,idle` / `0,Status,busy,Live` | 全体の状態 |
@@ -299,6 +299,38 @@ import time
 while cam.cmd("SeqStatus()")[0] != "idle":
     time.sleep(0.2)
 ```
+
+### 7.1 HIS を続けて記録するスクリプト（remote_his_series.py）
+
+付属の `remote_his_series.py` は、ファイルごとに次の手順を繰り返します（Python の標準ライブラリだけで動きます。exe 版は `remote_his_series.exe`）。
+
+1. 記録先を HIS にして、ファイル名を設定
+2. 内部トリガーにして待つ（既定 10 秒）
+3. 外部トリガーにして待つ（既定 10 秒）
+4. 撮影開始（`SeqStart`。カメラがトリガー待ちになるまで確認）
+5. 撮影終了（`--frames` の枚数に達したとき、または `--duration` の秒数で停止）
+
+```
+py remote_his_series.py D:\data\scan --count 5 --frames 1800
+      → D:\data\scan001.his 〜 scan005.his（各 1800 枚）
+py remote_his_series.py D:\data\scan --count 3 --start 10 --duration 30
+      → scan010.his 〜 scan012.his（開始から 30 秒で停止）
+py remote_his_series.py --files D:\data\a.his D:\data\b.his --frames 100
+      → ファイル名を個別に指定
+```
+
+| オプション | 内容 |
+|---|---|
+| `--count` `--start` `--digits` | ファイル数、開始番号、番号の桁数（既定 1、1、3） |
+| `--files` | ファイル名を並べて指定（`.his` は省略可） |
+| `--frames` | 1 ファイルの枚数。その枚数で自動的に終わります |
+| `--duration` | 開始からこの秒数で止めます（`--frames` と併用すると早い方で終了） |
+| `--wait-internal` `--wait-external` | 内部・外部トリガーに切り替えた後の待ち時間 [秒] |
+| `--timeout` | `--frames` だけのとき、この秒数で終わらなければ止めてエラー終了（0 = 待ち続ける） |
+| `--keep-external` | 最後に内部トリガーへ戻さない |
+| `--host` `--port` | 接続先（既定 127.0.0.1、1001） |
+
+同じ名前のファイルが既にあると `SeqStart` がコード 7 を返し、そこで終了します。Ctrl+C で撮影を止めて終了します。
 
 ## 8. 注意
 

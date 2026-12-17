@@ -1,5 +1,13 @@
 # Changelog / 変更履歴
 
+## 1.2.2 — 2026-12-17
+
+- `remote_his_series.py` / `remote_his_series.exe`: remote-command script that records several HIS files in a row
+  (per file: HIS and file name, internal trigger, wait, external trigger, wait, start, end by frame count or time)
+  `remote_his_series.py`／`remote_his_series.exe`：ファイル名を変えながら HIS を続けて記録するリモートコマンドの
+  スクリプト（ファイルごとに：HIS とファイル名の設定、内部トリガー、待ち、外部トリガー、待ち、撮影開始、枚数または
+  時間で終了）
+
 ## 1.2.1 — 2026-12-16
 
 - Remote: `ImgCentroidGet(current[,threshold])` returns the centre of gravity of the displayed image

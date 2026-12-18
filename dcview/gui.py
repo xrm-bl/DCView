@@ -16,7 +16,7 @@ from .processing import BIN_FACTORS_H, BIN_FACTORS_V, FrameProcessor
 from . import background, camparams, errorlog, theme
 from .recorder import (NAME_PATTERN_HELP, HisSequenceWriter, IntegratorSink, RamSequence,
                        TiffSequenceWriter, ImgSequenceWriter, available_memory_bytes, buffer_budget_bytes, make_filename, with_ext, IMAGE_EXTS)
-from .remote import RemoteCommands, RemoteServer
+from .remote import CommLog, RemoteCommands, RemoteServer
 from .roi import COLORS, TYPE_LABEL, RoiManager, write_hipic_profile
 from .i18n import tr
 
@@ -81,6 +81,7 @@ DEFAULTS = {
     "remote_data_port": 1002,
     "remote_scope": "local",        # "local" = this PC only, "network" = all networks
     "remote_allowed": "",           # comma separated client IPs (wildcards ok); empty = any
+    "remote_log_file": False,       # communication log in log/remote_YYYYMMDD.log (one file per day)
     "remote_appinfo": "DCView",     # answer of Appinfo(type); "HiPic" for old HiPic clients
     "nbuf": 64,                     # minimum camera ring buffer (frames)
     "ring_buffer_s": 2.0,           # ring buffer length in seconds of frames at the current rate
@@ -1186,12 +1187,22 @@ class MainWindow(QtWidgets.QMainWindow):
         note.setWordWrap(True)
         note.setStyleSheet("color: gray")
         f.addRow(note)
+        self.comm_log = CommLog()
+        self.remote_log_cb = QtWidgets.QCheckBox(tr("通信ログをファイルに保存する（日ごと）"))
+        self.remote_log_cb.setToolTip(os.path.join(self.comm_log.folder, "remote_YYYYMMDD.log"))
+        f.addRow(self.remote_log_cb)
         v.addLayout(f)
         v.addWidget(QtWidgets.QLabel(tr("通信ログ")))
         self.remote_log = QtWidgets.QPlainTextEdit()
         self.remote_log.setReadOnly(True)
         self.remote_log.setMaximumBlockCount(500)
         v.addWidget(self.remote_log, stretch=1)
+        if self.s["remote_log_file"]:
+            err = self.comm_log.start("log on (DCView started)")
+            if err:
+                self._remote_logged(tr('通信ログのファイルに書けません: {0}').format(err))
+            self.remote_log_cb.setChecked(err is None)
+        self.remote_log_cb.toggled.connect(self._remote_log_toggled)
         return w
 
     # ================================================================== camera settings
@@ -1218,6 +1229,7 @@ class MainWindow(QtWidgets.QMainWindow):
             remote_data_port=self.data_port.value(),
             remote_scope=self.remote_scope.currentData(),
             remote_allowed=self.remote_allowed.text(),
+            remote_log_file=self.remote_log_cb.isChecked(),
             bg_on=self.bg_on.isChecked(), bg_file=self.bg.path if self.bg is not None else "",
             bg_offset=self.bg_offset.value(),
             show_crosshair=self.cb_cross.isChecked(),
@@ -2996,6 +3008,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.remote.clientsChanged.connect(
                     lambda a, b: self.lbl_clients.setText(tr('待受中  コマンド {0} / データ {1}').format(a, b)))
                 self.remote.logged.connect(self._remote_logged)
+                self.remote.comm_log = self.comm_log
+                self.remote.logFailed.connect(self._remote_log_failed)
                 self.remote.start()
                 self.lbl_clients.setText(tr("待受中  コマンド 0 / データ 0"))
                 for x in (self.cmd_port, self.data_port, self.remote_scope, self.remote_allowed):
@@ -3023,6 +3037,36 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _remote_logged(self, text):
         self.remote_log.appendPlainText(time.strftime("%H:%M:%S ") + text)
+
+    def _remote_log_failed(self, err):
+        """Writing the communication log file failed; the log has switched itself off."""
+        self._remote_log_sync()
+        self._msg(tr('通信ログのファイルに書けません: {0}').format(err), error=True)
+
+    def _remote_log_sync(self):
+        self.remote_log_cb.blockSignals(True)
+        self.remote_log_cb.setChecked(self.comm_log.enabled)
+        self.remote_log_cb.blockSignals(False)
+
+    def _remote_log_toggled(self, on):
+        err = self.api_set_remote_log(on, "GUI")
+        if err:
+            self._msg(tr('通信ログのファイルに書けません: {0}').format(err), error=True)
+
+    def api_set_remote_log(self, on, source=""):
+        """Communication log file on / off.  Returns None or the error text."""
+        log = self.comm_log
+        note = f" ({source})" if source else ""
+        err = None
+        if on and not log.enabled:
+            err = log.start("log on" + note)
+            if not err:
+                self._remote_logged(f"log file: {log.path()}")
+        elif not on and log.enabled:
+            log.stop("log off" + note)
+            self._remote_logged("log file: off")
+        self._remote_log_sync()
+        return err
 
     # ================================================================== timer
     def _update_buffer_info(self):
@@ -3141,6 +3185,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.remote is not None:
             self.remote.stop()
         save_settings(self._collect_settings())
+        self.comm_log.stop("log off (DCView closed)")
         try:
             self.cam.close()
         except Exception:  # noqa: BLE001

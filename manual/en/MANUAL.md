@@ -354,6 +354,7 @@ DCView can be controlled with HiPic RemoteEx-compatible commands. See [REMOTE_CO
 | Command port / data port | Default 1001 / 1002 |
 | Accept from | “This PC only” (default) or “All networks” |
 | Allowed IPs | With “All networks”: client addresses allowed (comma separated, `*` allowed; empty = any) |
+| Save the communication log to files (one per day) | Records the communication in `log\remote_YYYYMMDD.log` in the folder of DCView.exe (one file per day). Also switched by the remote command `RemoteLogSet(1/0)`. See section 8.1 of REMOTE_COMMANDS.md |
 | Communication log | Received commands and responses |
 
 **There is no authentication. Use only on a trusted network.**
@@ -389,6 +390,7 @@ Items not on screen can be edited in this file (edit it while DCView is not runn
 | `profile_auto_y` / `profile_y_range` | true / [0, 4095] | Profile intensity axis automatic, and its limits when fixed |
 | `remote_appinfo` | `DCView` | Answer of `Appinfo(type)`; `HiPic` for old HiPic-only clients |
 | `remote_scope` / `remote_allowed` | `local` / empty | Remote access scope and allowed IPs |
+| `remote_log_file` | `false` | Save the communication log to files |
 | `language` | `ja` | `ja` / `en` |
 | `zone_colors` | pale (standard) | Background colour per zone (`#RRGGBB`; empty = none) |
 

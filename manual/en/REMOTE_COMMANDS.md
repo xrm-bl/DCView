@@ -58,12 +58,14 @@ When reading responses, skip (or handle separately) lines starting with `4,`.
 | Command | Example response | Meaning |
 |---|---|---|
 | `Appinfo(type)` | `0,Appinfo,DCView` | Application name (configurable with setting `remote_appinfo`) |
-| `Appinfo(version)` | `0,Appinfo,DCView 1.2.2` | Version |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.2.3` | Version |
 | `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView folder |
 | `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | Accepted for compatibility (no action) |
 | `Status()` | `0,Status,idle` / `0,Status,busy,Live` | Overall state |
 | `Stop()` | `0,Stop` | Stops a recording |
 | `AsyncCommandStatus()` | `0,AsyncCommandStatus,1,0,1,SeqStart` | Progress of an asynchronous command (`AcqStart`, `SeqStart`, `SeqSave`); see below |
+| `RemoteLogSet(1)` / `RemoteLogSet(0)` | `0,RemoteLogSet` | Start / stop saving the communication log to files (DCView extension; section 8.1). Code 7 if the file cannot be written |
+| `RemoteLogGet()` | `0,RemoteLogGet,1,C:\tools\DCView\log\remote_20261218.log` | `1` while saving, `0` otherwise; then the name of today's log file |
 
 The response of `AsyncCommandStatus()` is `iPending,iPreparing,iActive,sCommand` (as in HiPic).
 
@@ -339,6 +341,38 @@ If a file of the same name already exists, `SeqStart` returns code 7 and the scr
 - `SeqStart` and `SeqSave` return as soon as they have started. Check completion with `SeqStatus()` or the `4,…` messages.
 - `ImgDataGet` returns code 9 when the data port is not connected. Read all data before sending the next command.
 - Images are in the displayed orientation (after rotation / flips).
+
+### 8.1 Communication log files
+
+The communication can be recorded in files. Tick “Save the communication log to files (one per day)” in the Remote tab
+or send `RemoteLogSet(1)` (off: the same check box or `RemoteLogSet(0)`). The state of the check box is saved in the
+settings and used again at the next start.
+
+- The files are in the folder `log` next to DCView.exe (created if missing), one file per day: `remote_YYYYMMDD.log`
+  (e.g. `log\remote_20261218.log`). When the date changes, the next line goes to a new file. Lines of the same day are appended.
+- One entry per line: date and time (with milliseconds), then the address and port of the client. `>` is a received
+  command, `<` a response.
+
+```
+2026-12-18 14:05:26.100 log on (remote command)
+2026-12-18 14:05:26.101 127.0.0.1:53591 < 0,RemoteLogSet
+2026-12-18 14:05:26.917 127.0.0.1:53591 > SeqStart()
+2026-12-18 14:05:26.942 127.0.0.1:53591 < 0,SeqStart
+2026-12-18 14:05:26.991 all (1) < 4,Sequence finished,3,0
+2026-12-18 14:05:27.311 127.0.0.1:53591 > ImgDataGet(current,data)
+2026-12-18 14:05:27.330 data port: 4608000 bytes to 1 client(s)
+2026-12-18 14:05:27.330 127.0.0.1:53591 < 0,ImgDataGet,1920,1200,2,0
+2026-12-18 14:05:27.640 127.0.0.1:53591 > RemoteLogSet(0)
+2026-12-18 14:05:27.657 log off (remote command)
+```
+
+- Recorded: commands and responses, messages from DCView (`all (number of clients) < 4,…`), the number of bytes sent to
+  the data port (not the image itself), connections, disconnections and refused connections, start and stop of the
+  server, log on / off (by `GUI` or `remote command`).
+- The command line of `RemoteLogSet(1)` itself is not recorded (the log starts with its response); for `RemoteLogSet(0)`
+  the line `log off` takes the place of the response.
+- Polling the status at short intervals makes the log large (2 lines, about 130 bytes per query). Old files are not deleted automatically.
+- If the folder cannot be written, the log switches off and an error is shown (`RemoteLogSet(1)` returns code 7).
 
 ## 9. Differences from HiPic RemoteEx
 

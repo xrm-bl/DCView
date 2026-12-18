@@ -1,5 +1,14 @@
 # Changelog / 変更履歴
 
+## 1.2.3 — 2026-12-18
+
+- Communication log files: check box “Save the communication log to files (one per day)” in the Remote tab and remote
+  `RemoteLogSet(1/0)` / `RemoteLogGet()`; written to `log\remote_YYYYMMDD.log` next to DCView.exe (one file per day,
+  time with milliseconds, client address, commands, responses, messages, connections)
+  通信ログのファイル保存：リモートタブの「通信ログをファイルに保存する（日ごと）」とリモートの `RemoteLogSet(1/0)`・
+  `RemoteLogGet()`。DCView.exe のあるフォルダの `log\remote_YYYYMMDD.log` に記録（日ごとに 1 ファイル。ミリ秒までの
+  時刻、相手のアドレス、コマンド、応答、メッセージ、接続・切断）
+
 ## 1.2.2 — 2026-12-17
 
 - `remote_his_series.py` / `remote_his_series.exe`: remote-command script that records several HIS files in a row

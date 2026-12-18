@@ -328,6 +328,7 @@ HiPic RemoteEx 互換のコマンドで外部から操作できます。詳し�
 | コマンドポート／データポート | 既定 1001 / 1002 |
 | 受付範囲 | 「このPCのみ」（既定）または「ネットワーク全体」 |
 | 許可IP | 「ネットワーク全体」のとき接続を許可するアドレス（カンマ区切り、`*` 可。空欄は制限なし） |
+| 通信ログをファイルに保存する（日ごと） | オンで通信の内容を DCView.exe のあるフォルダの `log\remote_YYYYMMDD.log` に記録（日ごとに 1 ファイル）。リモートの `RemoteLogSet(1/0)` でも切り替え可。詳しくは REMOTE_COMMANDS.md の 8.1 節 |
 | 通信ログ | 受け付けたコマンドと応答 |
 
 **通信には認証がありません。信頼できるネットワークでのみ使ってください。**
@@ -363,6 +364,7 @@ HiPic RemoteEx 互換のコマンドで外部から操作できます。詳し�
 | `profile_auto_y` / `profile_y_range` | true / [0, 4095] | プロファイルの強度軸の自動調整と、固定時の下限・上限 |
 | `remote_appinfo` | `DCView` | `Appinfo(type)` の応答。HiPic 専用の古いクライアントには `HiPic` |
 | `remote_scope` / `remote_allowed` | `local` / 空 | 通信の受付範囲と許可 IP |
+| `remote_log_file` | `false` | 通信ログをファイルに保存する |
 | `language` | `ja` | `ja` / `en` |
 | `zone_colors` | 淡色（標準） | ゾーンごとの背景色（`#RRGGBB`、空欄は色なし） |
 

@@ -189,6 +189,8 @@ EN = {
     "停止中": "stopped",
     "接続": "Connections",
     "通信ログ": "Communication log",
+    "通信ログをファイルに保存する（日ごと）": "Save the communication log to files (one per day)",
+    "通信ログのファイルに書けません: {0}": "Cannot write the communication log file: {0}",
     "待受中  コマンド 0 / データ 0": "listening  command 0 / data 0",
     "待受中  コマンド {0} / データ {1}": "listening  command {0} / data {1}",
     "通信サーバを開始できません: {0}": "Cannot start the server: {0}",

@@ -19,6 +19,7 @@ import os
 import re
 import socket
 import threading
+import time
 
 from pyqtgraph.Qt import QtCore
 
@@ -27,6 +28,81 @@ from .roi import HIPIC_TYPE, TYPE_FROM_HIPIC, centroid
 OK, SYNTAX, UNKNOWN, NOTPOSSIBLE, MISSING, CANNOT, EXECERR, NODATA, RANGE = 0, 1, 2, 3, 6, 7, 8, 9, 10
 
 _CMD_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_]*)\s*\((.*)\)\s*$", re.S)
+
+
+class CommLog:
+    """Communication log in files, one file per day: <folder>/remote_YYYYMMDD.log
+    (folder = "log" next to DCView.exe).  Each line: date, time with ms, text."""
+
+    def __init__(self, folder=None):
+        if folder is None:
+            from .i18n import app_dir
+            folder = os.path.join(app_dir(), "log")
+        self.folder = folder
+        self.enabled = False
+        self.error = ""
+        self._f = None
+        self._day = None
+        self._lock = threading.Lock()
+
+    def path(self, t=None):
+        return os.path.join(self.folder, time.strftime("remote_%Y%m%d.log", time.localtime(t)))
+
+    def start(self, note="log on"):
+        """Returns None, or the reason why the file cannot be written."""
+        if self.enabled:
+            return None
+        try:
+            self._write(time.time(), note)
+        except OSError as e:
+            self._close()
+            self.error = str(e)
+            return self.error
+        self.enabled = True
+        self.error = ""
+        return None
+
+    def stop(self, note="log off"):
+        if not self.enabled:
+            return
+        self.write(time.time(), note)
+        self.enabled = False
+        self._close()
+
+    def write(self, t, text):
+        """Never raises: a failure switches the log off (see .error)."""
+        if not self.enabled:
+            return
+        try:
+            self._write(t, text)
+        except OSError as e:
+            self.enabled = False
+            self.error = str(e)
+            self._close()
+
+    def _write(self, t, text):
+        with self._lock:
+            lt = time.localtime(t)
+            day = time.strftime("%Y%m%d", lt)
+            if self._f is None or day != self._day:      # first line, or the date has changed
+                if self._f is not None:
+                    self._f.close()
+                    self._f = None
+                os.makedirs(self.folder, exist_ok=True)
+                self._f = open(self.path(t), "a", encoding="utf-8")
+                self._day = day
+            stamp = time.strftime("%Y-%m-%d %H:%M:%S", lt) + ".%03d" % (int(t * 1000) % 1000)
+            self._f.write(f"{stamp} {text}\n")
+            self._f.flush()
+
+    def _close(self):
+        with self._lock:
+            if self._f is not None:
+                try:
+                    self._f.close()
+                except OSError:
+                    pass
+                self._f = None
 
 
 class Request:
@@ -40,6 +116,7 @@ class RemoteServer(QtCore.QObject):
     request = QtCore.Signal(object)
     clientsChanged = QtCore.Signal(int, int)    # command clients, data clients
     logged = QtCore.Signal(str)
+    logFailed = QtCore.Signal(str)              # the communication log file could not be written
 
     def __init__(self, cmd_port=1001, data_port=1002, host="127.0.0.1", allowed=None, parent=None):
         """host: "127.0.0.1" = this PC only, "0.0.0.0" = all networks.
@@ -55,6 +132,15 @@ class RemoteServer(QtCore.QObject):
         self._lock = threading.Lock()
         self._send_lock = threading.Lock()   # keeps successive data blocks in order
         self._running = False
+        self.comm_log = None                 # CommLog; written directly from the threads
+
+    def _log(self, text):
+        """One line for the communication log file, with the time of this very moment."""
+        log = self.comm_log
+        if log is not None and log.enabled:
+            log.write(time.time(), text)
+            if not log.enabled:              # writing failed: the log has switched itself off
+                self.logFailed.emit(log.error)
 
     # ----------------------------------------------------------- control
     def start(self):
@@ -69,6 +155,7 @@ class RemoteServer(QtCore.QObject):
         scope = "this PC only" if self.host.startswith("127.") else "all networks"
         extra = f", allowed: {', '.join(self.allowed)}" if self.allowed and not self.host.startswith("127.") else ""
         self.logged.emit(f"listening on ports {self.cmd_port} / {self.data_port} ({scope}{extra})")
+        self._log(f"server started: ports {self.cmd_port} / {self.data_port} ({scope}{extra})")
 
     def stop(self):
         self._running = False
@@ -91,6 +178,7 @@ class RemoteServer(QtCore.QObject):
             self._cmd_clients.clear()
             self._data_clients.clear()
         self.clientsChanged.emit(0, 0)
+        self._log("server stopped")
 
     def send_data(self, payload):
         """Queue binary data for all data-port clients (sent from a background thread so
@@ -107,12 +195,15 @@ class RemoteServer(QtCore.QObject):
 
         for c in clients:
             threading.Thread(target=worker, args=(c,), daemon=True).start()
+        if clients:
+            self._log(f"data port: {len(payload)} bytes to {len(clients)} client(s)")
         return len(clients)
 
     def message(self, text):
         """Send an unsolicited message (error code 4) to all command clients."""
         with self._lock:
             clients = list(self._cmd_clients)
+        self._log(f"all ({len(clients)}) < 4,{text}")
         for c in clients:
             try:
                 c.sendall(f"4,{text}\r".encode("utf-8"))
@@ -128,6 +219,7 @@ class RemoteServer(QtCore.QObject):
                 break
             if not self._is_allowed(addr[0]):
                 self.logged.emit(f"refused connection from {addr[0]} (not in allowed list)")
+                self._log(f"{addr[0]}:{addr[1]} refused (not in allowed list)")
                 try:
                     c.close()
                 except OSError:
@@ -161,6 +253,7 @@ class RemoteServer(QtCore.QObject):
             self._data_clients.add(c)
         self._emit_clients()
         self.logged.emit(f"data port connected: {addr[0]}")
+        self._log(f"{addr[0]}:{addr[1]} data port connected")
         try:
             c.sendall(b"RemoteEx Data Ready\r")
             while self._running:
@@ -168,6 +261,7 @@ class RemoteServer(QtCore.QObject):
                     break
         except OSError:
             pass
+        self._log(f"{addr[0]}:{addr[1]} data port closed")
         self._drop(c, data=True)
 
     def _cmd_client(self, c, addr):
@@ -175,6 +269,8 @@ class RemoteServer(QtCore.QObject):
             self._cmd_clients.add(c)
         self._emit_clients()
         self.logged.emit(f"command port connected: {addr[0]}")
+        who = f"{addr[0]}:{addr[1]}"
+        self._log(f"{who} command port connected")
         buf = b""
         try:
             c.sendall(b"RemoteEx Ready\r")
@@ -192,14 +288,17 @@ class RemoteServer(QtCore.QObject):
                     if not text:
                         continue
                     req = Request(text)
+                    self._log(f"{who} > {text}")
                     self.request.emit(req)
                     if not req.event.wait(120):
                         req.result = f"{CANNOT},{text.split('(')[0]},timeout"
                     self.logged.emit(f"> {text}   < {req.result}")
+                    self._log(f"{who} < {req.result}")
                     c.sendall((req.result + "\r").encode("utf-8"))
         except OSError:
             pass
         self.logged.emit(f"command port closed: {addr[0]}")
+        self._log(f"{who} command port closed")
         self._drop(c)
 
 
@@ -253,6 +352,7 @@ class RemoteCommands:
             "appinfo": self.appinfo, "appstart": self.ok, "append": self.ok,
             "appshowentry": self.ok, "shutdown": self.ok, "status": self.status, "stop": self.stop,
             "asynccommandstatus": self.asyncstatus,
+            "remotelogset": self.remotelogset, "remotelogget": self.remotelogget,
             "acqstart": self.acqstart, "acqstop": self.acqstop, "acqstatus": self.acqstatus,
             "acqparamget": self.acqparamget, "acqparamset": self.acqparamset,
             "acqparamslist": self.acqparamslist,
@@ -314,6 +414,15 @@ class RemoteCommands:
         if what == "date":
             return "2026"
         return (UNKNOWN, f"unknown parameter {a[0]}")
+
+    def remotelogset(self, name, a):
+        """RemoteLogSet(1/0) — communication log file on / off (DCView extension)."""
+        err = self.win.api_set_remote_log(parse_bool(a[0]), "remote command")
+        return (CANNOT, err) if err else None
+
+    def remotelogget(self, name, a):
+        log = self.win.comm_log
+        return f"{1 if log.enabled else 0},{log.path()}"
 
     def _busy(self):
         w = self.win

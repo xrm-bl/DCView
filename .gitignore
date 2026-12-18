@@ -17,3 +17,4 @@ remote_image.tif
 remote_image.npy
 dcview_error*.log
 dcview_write_test.txt
+log/

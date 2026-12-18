@@ -59,12 +59,14 @@ DCView は HiPic の RemoteEx と同じ方式の TCP コマンドで外部から
 | コマンド | 応答の例 | 内容 |
 |---|---|---|
 | `Appinfo(type)` | `0,Appinfo,DCView` | アプリ名（設定 `remote_appinfo` で変更可） |
-| `Appinfo(version)` | `0,Appinfo,DCView 1.2.2` | バージョン |
+| `Appinfo(version)` | `0,Appinfo,DCView 1.2.3` | バージョン |
 | `Appinfo(directory)` | `0,Appinfo,C:\tools\DCView` | DCView のフォルダ |
 | `AppStart()` `AppEnd()` `AppShowEntry()` `Shutdown()` | `0,AppStart` | 互換のため受け付けます（何もしません） |
 | `Status()` | `0,Status,idle` / `0,Status,busy,Live` | 全体の状態 |
 | `Stop()` | `0,Stop` | 連続撮影を止めます |
 | `AsyncCommandStatus()` | `0,AsyncCommandStatus,1,0,1,SeqStart` | 非同期コマンド（`AcqStart`、`SeqStart`、`SeqSave`）の進み具合。下の説明を参照 |
+| `RemoteLogSet(1)` / `RemoteLogSet(0)` | `0,RemoteLogSet` | 通信ログのファイルへの保存を始める／やめる（DCView の拡張。8.1 節）。書けないときはコード 7 |
+| `RemoteLogGet()` | `0,RemoteLogGet,1,C:\tools\DCView\log\remote_20261218.log` | 保存中なら `1`、していなければ `0`。続けて今日のログファイル名 |
 
 `AsyncCommandStatus()` の応答は `iPending,iPreparing,iActive,sCommand` です（HiPic と同じ）。
 
@@ -338,6 +340,35 @@ py remote_his_series.py --files D:\data\a.his D:\data\b.his --frames 100
 - `SeqStart` と `SeqSave` は開始の応答だけをすぐ返します。終わりは `SeqStatus()` または `4,…` のメッセージで確認してください。
 - `ImgDataGet` はデータポートに接続していないとコード 9 になります。データを読み切ってから次のコマンドを送ってください。
 - 画像は画面の向き（回転・反転後）です。
+
+### 8.1 通信ログのファイル
+
+通信の内容をファイルに残せます。リモートタブの「通信ログをファイルに保存する（日ごと）」をオンにするか、
+`RemoteLogSet(1)` を送ります（オフは同じチェックか `RemoteLogSet(0)`）。チェックの状態は設定に保存され、次回の起動時にも
+引き継がれます。
+
+- 保存先は DCView.exe のあるフォルダの `log` フォルダ（無ければ作ります）。ファイルは日ごとに `remote_YYYYMMDD.log`
+  （例：`log\remote_20261218.log`）。日付が変わると次の行から新しいファイルに書きます。同じ日は追記です。
+- 1 行に 1 件。先頭は日時（ミリ秒まで）、続けて相手のアドレスとポート。`>` は受け取ったコマンド、`<` は返した応答です。
+
+```
+2026-12-18 14:05:26.100 log on (remote command)
+2026-12-18 14:05:26.101 127.0.0.1:53591 < 0,RemoteLogSet
+2026-12-18 14:05:26.917 127.0.0.1:53591 > SeqStart()
+2026-12-18 14:05:26.942 127.0.0.1:53591 < 0,SeqStart
+2026-12-18 14:05:26.991 all (1) < 4,Sequence finished,3,0
+2026-12-18 14:05:27.311 127.0.0.1:53591 > ImgDataGet(current,data)
+2026-12-18 14:05:27.330 data port: 4608000 bytes to 1 client(s)
+2026-12-18 14:05:27.330 127.0.0.1:53591 < 0,ImgDataGet,1920,1200,2,0
+2026-12-18 14:05:27.640 127.0.0.1:53591 > RemoteLogSet(0)
+2026-12-18 14:05:27.657 log off (remote command)
+```
+
+- 記録するもの：コマンドと応答、DCView からのメッセージ（`all (接続数) < 4,…`）、データポートへ送ったバイト数（画像の
+  中身は記録しません）、接続・切断・接続の拒否、サーバの開始・停止、ログのオン・オフ（`GUI` か `remote command` か）。
+- `RemoteLogSet(1)` 自身のコマンドの行は残りません（その応答から記録）。`RemoteLogSet(0)` は応答の代わりに `log off` の行が残ります。
+- 状態を短い間隔で問い合わせ続けるとログが大きくなります（1 回の問い合わせで 2 行、約 130 バイト）。古いファイルは自動では消しません。
+- フォルダに書き込めないときはログがオフになり、画面にエラーを表示します（`RemoteLogSet(1)` はコード 7）。
 
 ## 9. HiPic RemoteEx との違い
 
